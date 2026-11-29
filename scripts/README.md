@@ -23,7 +23,7 @@ go -C scripts/pdf test ./...
 
 ## 站内编辑试点接入
 
-站点和投稿 API 从 npm 安装同一版本的 `vitepress-inline-editor`。升级测试版时运行 `pnpm add --save-exact vitepress-inline-editor@beta`，并提交 `package.json` 和 `pnpm-lock.yaml`。[编辑器源码](https://github.com/Seeridia/vitepress-inline-editor) · [npm 版本](https://www.npmjs.com/package/vitepress-inline-editor?activeTab=versions)
+站点和投稿 API 从 npm 安装同一确切版本的 `vitepress-inline-editor`。升级刚发布的 Beta 时，在 `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 中加入该版本，再运行 `pnpm add --save-exact vitepress-inline-editor@<版本号>`。锁文件更新后移除旧版本的例外，将工作区配置、`package.json` 和 `pnpm-lock.yaml` 一起提交。[编辑器源码](https://github.com/Seeridia/vitepress-inline-editor) · [npm 版本](https://www.npmjs.com/package/vitepress-inline-editor?activeTab=versions)
 
 VitePress 构建读取当前 Git SHA。本地联调或没有 Git 元数据的构建环境可用 `EDITOR_CONTENT_REVISION` 指定内容仓库的已知提交。
 
