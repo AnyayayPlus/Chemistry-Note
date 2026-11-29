@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright";
 
-await test("the settings menu opts in locally and the article only shows its own public credits", async (t) => {
+await test("only the console enables editing, while articles keep their own public credits", async (t) => {
   const origin = process.env.EDITOR_TEST_ORIGIN || "http://127.0.0.1:5173";
   const path = "08 化学反应能量与速率/05 电解池.md";
   const article = new URL(path.replace(/\.md$/, ".html"), origin).href;
@@ -11,7 +11,10 @@ await test("the settings menu opts in locally and the article only shows its own
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await context.addInitScript(() => {
     if (!localStorage.getItem("cc-site-settings"))
-      localStorage.setItem("cc-site-settings", JSON.stringify({ showComments: false }));
+      localStorage.setItem(
+        "cc-site-settings",
+        JSON.stringify({ enableEditor: true, showComments: false }),
+      );
   });
   let reads = 0,
     logins = 0,
@@ -89,25 +92,23 @@ await test("the settings menu opts in locally and the article only shows its own
   assert.equal(await button.count(), 0);
   assert.equal(reads, 0);
 
-  async function settings() {
-    await page.getByRole("button", { name: "打开显示配置" }).click();
-    const dialog = page.getByRole("dialog");
-    await dialog.getByText("站内编辑", { exact: true }).click();
-    return dialog;
-  }
-  const menu = await settings();
-  const toggle = menu.getByRole("checkbox", { name: "显示「编辑此页」按钮" });
-  const notice = page.getByRole("alertdialog", { name: "站内编辑测试提示" });
-  assert.equal(await notice.count(), 0);
-  assert.equal(await toggle.isChecked(), false);
-  await toggle.check();
-  await notice.waitFor();
-  assert.equal(await notice.evaluate((el) => el.matches(":modal")), true);
-  await page.keyboard.press("Escape");
-  await notice.waitFor({ state: "hidden" });
-  assert.equal(await toggle.isChecked(), true);
-  assert.equal(await toggle.evaluate((el) => el === document.activeElement), true);
+  await page.getByRole("button", { name: "打开显示配置" }).click();
+  const menu = page.getByRole("dialog", { name: "显示配置" });
+  assert.equal(await menu.getByRole("checkbox", { name: "显示「评论区」" }).isChecked(), false);
+  assert.equal(await menu.getByText(/站内编辑|编辑此页/).count(), 0);
   await menu.getByRole("button", { name: "关闭显示配置" }).click();
+  assert.match(
+    await page.getByRole("link", { name: "在 GitHub 上查看此页" }).getAttribute("href"),
+    /\/blob\/master\//,
+  );
+  await page.evaluate(() => window.setChemistryEditor(true));
+  await button.waitFor();
+  assert.equal(reads, 0);
+  const otherTab = await context.newPage();
+  await otherTab.goto(article);
+  await otherTab.waitForFunction(() => typeof window.setChemistryEditor === "function");
+  assert.equal(await otherTab.getByRole("button", { name: "编辑此页" }).count(), 0);
+  await otherTab.close();
   await page.reload();
   await button.click();
   await page.getByRole("button", { name: "源码", exact: true }).click();
@@ -142,14 +143,9 @@ await test("the settings menu opts in locally and the article only shows its own
   assert.equal(submissions[2].contributor, undefined);
   await page.getByRole("button", { name: "返回文章" }).click();
   assert.equal(await page.getByRole("link", { name: "我的主页" }).count(), 0);
-  await settings();
-  assert.equal(await notice.count(), 0);
-  await toggle.uncheck();
-  assert.equal(await notice.count(), 0);
-  await toggle.check();
-  await notice.getByRole("button", { name: "知道了" }).click();
-  await toggle.uncheck();
-  await menu.getByRole("button", { name: "关闭显示配置" }).click();
+  await button.waitFor();
+  await page.evaluate(() => window.setChemistryEditor(false));
+  await button.waitFor({ state: "detached" });
   await page.reload();
   await visibleCredits.waitFor();
   assert.equal(await button.count(), 0);
@@ -171,7 +167,7 @@ await test("the settings menu opts in locally and the article only shows its own
   assert.equal(await visibleCredits.count(), 0);
 });
 
-await test("readers on the short domain opt in on the same article on the submission site", async (t) => {
+await test("the short domain stays read-only and old settings links do not reveal editing", async (t) => {
   const local = new URL(process.env.EDITOR_TEST_ORIGIN || "http://127.0.0.1:5173");
   const main = "https://chemistry-note.seeridia.top";
   const mirror = "https://cn.seeridia.top";
@@ -181,8 +177,10 @@ await test("readers on the short domain opt in on the same article on the submis
   const context = await browser.newContext();
   let submissionRequests = 0;
   await context.addInitScript((alias) => {
-    if (window.location.origin === alias)
+    if (window.location.origin === alias) {
       localStorage.setItem("cc-site-settings", JSON.stringify({ enableEditor: true }));
+      sessionStorage.setItem("cc-editor-preview", "1");
+    }
   }, mirror);
   await context.route("**/*", async (route) => {
     const url = new URL(route.request().url());
@@ -202,17 +200,15 @@ await test("readers on the short domain opt in on the same article on the submis
   const edit = page.getByRole("button", { name: "编辑此页", exact: true });
   const dialog = page.getByRole("dialog");
   await page.getByRole("button", { name: "打开显示配置" }).click();
+  await dialog.waitFor();
   assert.equal(await edit.count(), 0);
-  await dialog.getByText("站内编辑", { exact: true }).click();
-  const link = dialog.getByRole("link", { name: "在主站设置站内编辑" });
-  await link.click();
-  const toggle = dialog.getByRole("checkbox", { name: "显示「编辑此页」按钮" });
-  await toggle.waitFor();
-  assert.equal(page.url(), main + article.pathname + article.search + article.hash);
-  assert.equal(await toggle.isChecked(), false);
-  await toggle.check();
-  await page.getByRole("alertdialog").getByRole("button", { name: "知道了" }).click();
-  await dialog.getByRole("button", { name: "完成" }).click();
+  assert.equal(await dialog.getByText(/站内编辑|编辑此页/).count(), 0);
+  assert.equal(await page.evaluate(() => typeof window.setChemistryEditor), "undefined");
+  await page.goto(main + article.pathname + "?editor-settings=1");
+  await page.waitForFunction(() => typeof window.setChemistryEditor === "function");
+  assert.equal(await dialog.count(), 0);
+  assert.equal(await edit.count(), 0);
+  await page.evaluate(() => window.setChemistryEditor(true));
   await edit.waitFor();
   assert.equal(submissionRequests, 0);
 });

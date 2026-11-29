@@ -119,7 +119,7 @@ const config = defineConfig<SiteThemeConfig>({
       },
     },
     editLink: {
-      pattern: `${GITHUB_URL}/edit/master/:path`,
+      pattern: `${GITHUB_URL}/blob/master/:path`,
       text: "在 GitHub 上查看此页",
     },
     footer: {

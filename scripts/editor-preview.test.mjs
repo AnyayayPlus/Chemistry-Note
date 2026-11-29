@@ -53,17 +53,14 @@ await test("the deployed preview loads the Git source, edits it in three modes a
   await page.goto(article, { waitUntil: "domcontentloaded" });
   const button = (name) => page.getByRole("button", { name, exact: true });
   await button("打开显示配置").click();
-  const editorSetting = page.getByRole("dialog").locator("summary").filter({ hasText: "站内编辑" });
-  await editorSetting.getByText("Beta", { exact: true }).click();
-  const toggle = page.getByRole("checkbox", { name: "显示「编辑此页」按钮" });
-  assert.equal(await toggle.isChecked(), false);
+  const settings = page.getByRole("dialog", { name: "显示配置" });
+  await settings.waitFor();
+  assert.equal(await settings.getByText(/站内编辑|编辑此页/).count(), 0);
+  assert.equal(await button("编辑此页").count(), 0);
   await assertEditorCode();
   assert.equal(await hasFormulaStyles(), false);
-  await toggle.check();
-  const notice = page.getByRole("alertdialog", { name: "站内编辑测试提示" });
-  await notice.getByText("站内编辑目前处于测试阶段，可能不稳定。", { exact: true }).waitFor();
-  await notice.getByRole("button", { name: "知道了" }).click();
   await button("关闭显示配置").click();
+  await page.evaluate(() => window.setChemistryEditor(true));
 
   const sidebarEdit = page.locator(".VPDocAside").getByRole("button", { name: "编辑此页" });
   const edgeEdit = page.locator(".cc-article-editor").getByRole("button", { name: "编辑此页" });

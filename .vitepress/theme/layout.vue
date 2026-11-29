@@ -8,6 +8,7 @@ import {
   nextTick,
   onMounted,
   onBeforeUnmount,
+  shallowRef,
   useTemplateRef,
   watch,
 } from "vue";
@@ -23,13 +24,20 @@ import { CCPageviews, CCWaline } from "./components/waline";
 import { useEditorContributors } from "./composables/useEditorContributors";
 import { bootstrapSiteSettings, useSiteSettings } from "./composables/useSiteSettings";
 
+declare global {
+  interface Window {
+    setChemistryEditor?: (enabled: boolean) => void;
+  }
+}
+
 const { Layout } = DefaultTheme;
 const CCInlineEditor = defineAsyncComponent(() => import("./components/CCInlineEditor.vue"));
 const route = useRoute();
 const { page } = useData();
 const { settings } = useSiteSettings();
 const editorAside = useTemplateRef<HTMLDivElement>("editorAside");
-const canEditHere = typeof window !== "undefined" && window.location.origin !== SHORT_SITE_ORIGIN;
+const editorEnabled = shallowRef(false);
+const editorSessionKey = "cc-editor-preview";
 const editorContributors = useEditorContributors(
   computed(() => {
     const path = page.value.filePath || page.value.relativePath;
@@ -96,6 +104,22 @@ const onSectionTitleClick = (event: MouseEvent) => {
 };
 
 onMounted(() => {
+  if (window.location.origin !== SHORT_SITE_ORIGIN) {
+    try {
+      editorEnabled.value = sessionStorage.getItem(editorSessionKey) === "1";
+    } catch {
+      // Storage is optional for the console switch.
+    }
+    window.setChemistryEditor = (enabled) => {
+      editorEnabled.value = enabled === true;
+      try {
+        if (editorEnabled.value) sessionStorage.setItem(editorSessionKey, "1");
+        else sessionStorage.removeItem(editorSessionKey);
+      } catch {
+        // The switch still applies to the current page.
+      }
+    };
+  }
   imageZoom = mediumZoom({ background: "transparent" });
   bootstrapSiteSettings();
   document.addEventListener("click", onSectionTitleClick, true);
@@ -103,6 +127,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  delete window.setChemistryEditor;
   imageZoom?.detach();
   imageZoom = undefined;
   document.removeEventListener("click", onSectionTitleClick, true);
@@ -131,7 +156,7 @@ watch(
       <Breadcrumb />
       <ClientOnly>
         <CCInlineEditor
-          v-if="settings.enableEditor && canEditHere && 'inlineEditor' in page"
+          v-if="editorEnabled && 'inlineEditor' in page"
           class="cc-article-editor"
           :trigger-target="editorAside"
         />
