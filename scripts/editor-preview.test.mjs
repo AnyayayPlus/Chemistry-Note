@@ -10,6 +10,11 @@ await test("the deployed preview loads the Git source, edits it in three modes a
   const revision = process.env.EDITOR_TEST_REVISION || git("rev-parse", "HEAD").trim();
   const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL });
   t.after(() => browser.close());
+  const article = new URL(path.replace(/\.md$/, ".html"), origin).href;
+  const staticPage = await browser.newPage({ javaScriptEnabled: false });
+  await staticPage.goto(article, { waitUntil: "domcontentloaded" });
+  assert.ok(await staticPage.getByRole("button", { name: "打开显示配置" }).isDisabled());
+  await staticPage.close();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const accountRequests = [];
   let sourceRequests = 0;
@@ -45,9 +50,7 @@ await test("the deployed preview loads the Git source, edits it in three modes a
     if (pathname.startsWith("/api/account/") || pathname === "/api/editor/submissions")
       accountRequests.push(pathname);
   });
-  await page.goto(new URL(path.replace(/\.md$/, ".html"), origin).href, {
-    waitUntil: "domcontentloaded",
-  });
+  await page.goto(article, { waitUntil: "domcontentloaded" });
   const button = (name) => page.getByRole("button", { name, exact: true });
   await button("打开显示配置").click();
   const editorSetting = page.getByRole("dialog").locator("summary").filter({ hasText: "站内编辑" });

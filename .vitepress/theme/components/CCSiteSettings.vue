@@ -16,6 +16,7 @@ const props = defineProps<{
 }>();
 
 const { settings, updateSiteSettings, resetSiteSettings } = useSiteSettings();
+const isInteractive = shallowRef(false);
 const isOpen = shallowRef(false);
 const dialogRef = useTemplateRef<HTMLDivElement>("dialog");
 const editorDetails = useTemplateRef<HTMLDetailsElement>("editorDetails");
@@ -39,6 +40,7 @@ const openDialog = async () => {
 };
 
 onMounted(async () => {
+  isInteractive.value = true;
   if (props.screenMenu || window.location.origin !== SITE_ORIGIN) return;
   const url = new URL(window.location.href);
   if (url.searchParams.get(editorSettingsParam) !== "1") return;
@@ -101,6 +103,7 @@ onBeforeUnmount(() => {
     class="cc-settings-trigger"
     :class="{ 'cc-settings-trigger--screen': screenMenu }"
     type="button"
+    :disabled="!isInteractive"
     aria-label="打开显示配置"
     title="显示配置"
     @click="openDialog"
@@ -269,8 +272,13 @@ onBeforeUnmount(() => {
   transition: color 0.25s;
 }
 
-.cc-settings-trigger:hover {
+.cc-settings-trigger:enabled:hover {
   color: var(--vp-c-brand-1);
+}
+
+.cc-settings-trigger:disabled {
+  color: var(--vp-c-text-3);
+  cursor: default;
 }
 
 .cc-settings-trigger--screen {
