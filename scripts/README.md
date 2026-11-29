@@ -39,6 +39,8 @@ pnpm exec vitepress-editor-api --env-file /path/to/editor.env
 
 ### Cloudflare PR 预览
 
+阅读文章时，站点按显示设置读取公开署名。开启「站内编辑」后，可编辑文章才加载侧边入口。点击「编辑此页」才下载工作区、公式样式和 Git 原稿，切换到源码或分屏时再下载源码编辑器。预览测试会在浏览器中检查这些加载时机。
+
 Workers Builds 在构建时为每篇可编辑文章生成该 Git 提交的原稿。预览 Worker 用静态资源绑定提供同源 `GET /api/editor/source`。点击「编辑此页」后，整篇笔记进入可视化编辑。点击公式可修改 LaTeX 或化学式并预览，底部的「插入公式」也能添加行内或独立公式。工具栏还支持列表、引用、表格、切换视图和查看差异。草稿支持刷新恢复。正式投稿由接入社区账号的站点处理。
 
 本地复现可先运行 `WORKERS_CI=1 WORKERS_CI_BRANCH=preview vp run docs:build`，再用 `wrangler dev --local` 启动预览。运行 `EDITOR_TEST_ORIGIN=<预览地址> vp run test:editor-preview` 可直接验证本地或 Cloudflare 上的 Worker，校验内容与当前 Git 提交一致。测试其他提交时可设置 `EDITOR_TEST_REVISION`。

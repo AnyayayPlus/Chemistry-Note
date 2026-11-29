@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import mediumZoom from "medium-zoom";
 import { useData, useRoute } from "vitepress";
-import { InlineEditor } from "vitepress-inline-editor/vue";
-import "vitepress-inline-editor/style.css";
 import DefaultTheme from "vitepress/theme";
-import { computed, nextTick, onMounted, onBeforeUnmount, useTemplateRef, watch } from "vue";
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onMounted,
+  onBeforeUnmount,
+  useTemplateRef,
+  watch,
+} from "vue";
 
 import { getPageKind } from "../shared/page";
 import { SHORT_SITE_ORIGIN } from "../shared/site";
-import { communityAccount } from "./communityAccount";
 import CCArticleContributors from "./components/CCArticleContributors.vue";
 import Breadcrumb from "./components/CCBreadCrumb.vue";
 import CCEditorContributors from "./components/CCEditorContributors.vue";
@@ -19,6 +24,7 @@ import { useEditorContributors } from "./composables/useEditorContributors";
 import { bootstrapSiteSettings, useSiteSettings } from "./composables/useSiteSettings";
 
 const { Layout } = DefaultTheme;
+const CCInlineEditor = defineAsyncComponent(() => import("./components/CCInlineEditor.vue"));
 const route = useRoute();
 const { page } = useData();
 const { settings } = useSiteSettings();
@@ -124,10 +130,9 @@ watch(
     <template #doc-before>
       <Breadcrumb />
       <ClientOnly>
-        <InlineEditor
-          v-if="settings.enableEditor && canEditHere"
+        <CCInlineEditor
+          v-if="settings.enableEditor && canEditHere && 'inlineEditor' in page"
           class="cc-article-editor"
-          :account="communityAccount"
           :trigger-target="editorAside"
         />
       </ClientOnly>

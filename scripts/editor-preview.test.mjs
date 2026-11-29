@@ -12,8 +12,36 @@ await test("the deployed preview loads the Git source, edits it in three modes a
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const accountRequests = [];
+  let sourceRequests = 0;
+  const scripts = [];
+  const loaded = new Set();
+  const markers = {
+    entry: ["vpie.login:"],
+    workspace: ["文章编辑工具栏", "ProseMirror-trailingBreak", "KaTeX parse error"],
+    source: ["Markdown 源码", "cm-announced"],
+  };
+  page.on("response", (response) => {
+    const url = new URL(response.url());
+    if (
+      url.origin === origin &&
+      url.pathname.endsWith(".js") &&
+      !url.pathname.includes(".md.") &&
+      response.ok()
+    )
+      scripts.push(response);
+  });
+  // Inspect delivered modules, including preloads, independently of the bundler's chunk names.
+  async function assertEditorCode(...expected) {
+    const bodies = await Promise.all(scripts.splice(0).map((response) => response.text()));
+    for (const marker of Object.values(markers).flat())
+      if (bodies.some((body) => body.includes(marker))) loaded.add(marker);
+    assert.deepEqual(loaded, new Set(expected.flatMap((name) => markers[name])));
+  }
+  const hasFormulaStyles = () =>
+    page.evaluate(() => [...document.fonts].some((font) => font.family.includes("KaTeX_Main")));
   page.on("request", (request) => {
     const { pathname } = new URL(request.url());
+    if (pathname === "/api/editor/source") sourceRequests++;
     if (pathname.startsWith("/api/account/") || pathname === "/api/editor/submissions")
       accountRequests.push(pathname);
   });
@@ -26,6 +54,8 @@ await test("the deployed preview loads the Git source, edits it in three modes a
   await editorSetting.getByText("Beta", { exact: true }).click();
   const toggle = page.getByRole("checkbox", { name: "显示「编辑此页」按钮" });
   assert.equal(await toggle.isChecked(), false);
+  await assertEditorCode();
+  assert.equal(await hasFormulaStyles(), false);
   await toggle.check();
   const notice = page.getByRole("alertdialog", { name: "站内编辑测试提示" });
   await notice.getByText("站内编辑目前处于测试阶段，可能不稳定。", { exact: true }).waitFor();
@@ -35,6 +65,9 @@ await test("the deployed preview loads the Git source, edits it in three modes a
   const sidebarEdit = page.locator(".VPDocAside").getByRole("button", { name: "编辑此页" });
   const edgeEdit = page.locator(".cc-article-editor").getByRole("button", { name: "编辑此页" });
   await sidebarEdit.waitFor();
+  await assertEditorCode("entry");
+  assert.equal(await hasFormulaStyles(), false);
+  assert.equal(sourceRequests, 0);
   await page.setViewportSize({ width: 390, height: 844 });
   await edgeEdit.waitFor();
   assert.equal(await edgeEdit.evaluate((el) => getComputedStyle(el).position), "fixed");
@@ -56,6 +89,8 @@ await test("the deployed preview loads the Git source, edits it in three modes a
   const rich = page.getByRole("textbox", { name: "文章正文" });
   const dock = page.getByRole("group", { name: "文章编辑工具栏" });
   await rich.waitFor();
+  await assertEditorCode("entry", "workspace");
+  assert.equal(await hasFormulaStyles(), true);
   assert.equal(await rich.evaluate((el) => !!el.closest(".content-container")), true);
   assert.equal(await page.locator("main.main").isVisible(), false);
   assert.equal(await button("完成编辑").isEnabled(), false);
@@ -143,6 +178,7 @@ await test("the deployed preview loads the Git source, edits it in three modes a
   }
 
   await button("分屏预览").click();
+  await assertEditorCode("entry", "workspace", "source");
   const preview = page.getByLabel("实时预览");
   await preview.locator('th[rowspan="2"]').filter({ hasText: "所属能层" }).waitFor();
   await preview.getByRole("cell", { name: "较小", exact: true }).waitFor();
