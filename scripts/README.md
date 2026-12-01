@@ -33,13 +33,15 @@ VitePress 构建读取当前 Git SHA。本地联调或没有 Git 元数据的构
 pnpm exec vitepress-editor-api --env-file /path/to/editor.env
 ```
 
-本地投稿 API 使用下方的账号与仓库配置，HTTP 联调时用 `cc_reader` 作为 `EDITOR_ACCOUNT_COOKIE`。站点通过同源的 `/api/public/editor-contributors` 读取外部贡献者，本地可用 `VITE_EDITOR_CONTRIBUTORS_API` 覆盖。右上角「设置 → 站内编辑」带有 Beta 标签，初次访问和恢复默认均为关闭。开启时会弹出测试阶段提示。点「知道了」返回设置后，「编辑此页」位于右侧文章大纲下方，窄屏显示在右下角。
+本地投稿 API 使用下方的账号与仓库配置，HTTP 联调时用 `cc_reader` 作为 `EDITOR_ACCOUNT_COOKIE`。站点通过同源的 `/api/public/editor-contributors` 读取外部贡献者，本地可用 `VITE_EDITOR_CONTRIBUTORS_API` 覆盖。
+
+<!-- 维护者联调时，在主站文章的浏览器控制台运行 window.setChemistryEditor(true) 显示「编辑此页」，运行 window.setChemistryEditor(false) 隐藏。开关保存在当前标签页，刷新和登录返回后继续生效。 -->
 
 启动站点开发服务后，运行 `pnpm run test:editor` 检查编辑开关、取消或完成登录后恢复草稿、投稿回执和按文章展示的名单。可用 `EDITOR_TEST_ORIGIN` 指定开发服务地址，`PLAYWRIGHT_CHANNEL=chrome` 使用本机 Chrome。
 
 ### Cloudflare PR 预览
 
-阅读文章时，站点按显示设置读取公开署名。开启「站内编辑」后，可编辑文章才加载侧边入口。点击「编辑此页」才下载工作区、公式样式和 Git 原稿，切换到源码或分屏时再下载源码编辑器。预览测试会在浏览器中检查这些加载时机。
+阅读文章时，站点按显示设置读取公开署名。启用编辑试用的标签页会在可编辑文章加载侧边入口。点击「编辑此页」才下载工作区、公式样式和 Git 原稿，切换到源码或分屏时再下载源码编辑器。预览测试会在浏览器中检查这些加载时机。
 
 Workers Builds 在构建时为每篇可编辑文章生成该 Git 提交的原稿。预览 Worker 用静态资源绑定提供同源 `GET /api/editor/source`。点击「编辑此页」后，整篇笔记进入可视化编辑。点击公式可修改 LaTeX 或化学式并预览，底部的「插入公式」也能添加行内或独立公式。工具栏还支持列表、引用、表格、切换视图和查看差异。草稿支持刷新恢复。正式投稿由接入社区账号的站点处理。
 
@@ -59,4 +61,4 @@ Workers Builds 在构建时为每篇可编辑文章生成该 Git 提交的原稿
 
 设置 `SITE_ORIGIN=https://chemistry-note.seeridia.top`，将 `EDITOR_ACCOUNT_URL` 和 `EDITOR_CONTRIBUTIONS_URL` 分别指向社区服务内网的 `/api/internal/editor-identity` 和 `/api/internal/editor-contributions`，两端配置同一 `EDITOR_CONTRIBUTIONS_TOKEN`。此镜像要求账号模式，编辑范围与 VitePress 配置一致。
 
-静态站容器用 `EDITOR_API_ORIGIN` 连接投稿服务，用 `COMMUNITY_ACCOUNT_ORIGIN` 连接社区服务，填写从容器可达的实际源站。登录回调由社区服务处理，`/u/<公开ID>` 是可直接访问的个人主页。生产登录回调、会话与本人投稿响应需绕过 CDN 缓存。站内设置仅控制是否显示编辑按钮。
+静态站容器用 `EDITOR_API_ORIGIN` 连接投稿服务，用 `COMMUNITY_ACCOUNT_ORIGIN` 连接社区服务，填写从容器可达的实际源站。登录回调由社区服务处理，`/u/<公开ID>` 是可直接访问的个人主页。生产登录回调、会话与本人投稿响应需绕过 CDN 缓存。
