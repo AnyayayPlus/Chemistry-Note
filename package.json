@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "@waline/client": "^3.16.2",
+    "@waline/client": "^3.16.3",
     "axios": "^1.20.0",
     "blueimp-md5": "^2.19.0",
     "qrcode.vue": "^3.11.0",
