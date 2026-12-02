@@ -4,7 +4,7 @@
 ![Anyayay's Chemistry Note](./public/images/Logo.png)
 
 1. 在线阅读: [https://Chemistry-Note.seeridia.top](https://Chemistry-Note.seeridia.top)
-2. 下载 PDF: [https://umami.seeridia.top/q/e8e52FUHV](https://umami.seeridia.top/q/e8e52FUHV)
+2. 下载 PDF: [网站下载入口](https://chemistry-note.seeridia.top/#pdf-download)
 
 另附一个小小的 QQ 群：[1074161116](https://qm.qq.com/q/rwnIAEuAAE)
 
@@ -82,6 +82,8 @@
   - 03 [水溶液中的离子反应](/09%20化学平衡/03%20水溶液中的离子反应.md)
 
 ## ❔说明
+
+欢迎参与笔记校对和补充。[贡献指南](./00%20说明/贡献指南.md)
 
 **主要参考文献或资源**：
 

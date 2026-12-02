@@ -11,13 +11,12 @@ output/
 .vitepress/.temp
 .vitepress/cache
 *.pdf
-.github/changed-pages/
 data/generated/
 pdf-repo-single/
 pdf-repo/
-scripts/pdf-repo-test.txt
 
 .vite-hooks/_/
 .vite/
+.wrangler/
 
 .idea

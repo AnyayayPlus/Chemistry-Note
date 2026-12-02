@@ -1,12 +1,15 @@
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitepress";
+import { withInlineEditor } from "vitepress-inline-editor/vitepress";
 
 import type { SiteThemeConfig } from "./shared/theme.ts";
 
 import { loadProjectConfig } from "../scripts/project-config.js";
 import { configureImageOptimization } from "./markdown/imageOptimization.ts";
-import { GITHUB_URL } from "./shared/site.ts";
+import { htmlToPdfPath, isPdfExportable } from "./shared/page.ts";
+import { GITHUB_REPOSITORY, GITHUB_URL, SITE_ORIGIN as siteUrl } from "./shared/site.ts";
 import { CONTENT_EXCLUDES, scanContent } from "./siteData/content.ts";
 import { contentPlugin } from "./siteData/contentPlugin.ts";
 import { buildNavItems } from "./siteData/nav.ts";
@@ -16,7 +19,6 @@ import mapShortUrl from "./theme/components/shortUrl/mapShortUrl.ts";
 
 const configDir = path.dirname(fileURLToPath(import.meta.url));
 const contentRoot = path.resolve(configDir, "..");
-const siteUrl = "https://chemistry-note.seeridia.top";
 const siteName = "Anyayay's Chemistry Note";
 const defaultDescription =
   "免费高中化学笔记，覆盖原子结构、有机化学、元素化合物、化学实验等核心板块，适合课堂学习与高考复习。";
@@ -25,10 +27,17 @@ const catalog = scanContent(contentRoot);
 const navItems = buildNavItems(catalog);
 const sidebarItems = buildSidebarItems(catalog);
 
-export default defineConfig<SiteThemeConfig>({
+const config = defineConfig<SiteThemeConfig>({
   srcExclude: CONTENT_EXCLUDES,
   vite: {
     plugins: [contentPlugin(contentRoot, () => catalog)],
+    server: {
+      proxy: {
+        "/api/editor/": process.env.EDITOR_API_ORIGIN || "http://127.0.0.1:8787",
+        "^/(?:api/account/(?:login|oidc/callback|session|profile|submissions|logout)|api/public/editor-contributors|u/[a-f0-9-]{36})(?:\\?|$)":
+          process.env.COMMUNITY_ACCOUNT_ORIGIN || "http://127.0.0.1:3000",
+      },
+    },
   },
   title: siteName,
   description: defaultDescription,
@@ -110,7 +119,7 @@ export default defineConfig<SiteThemeConfig>({
       },
     },
     editLink: {
-      pattern: `${GITHUB_URL}/edit/master/:path`,
+      pattern: `${GITHUB_URL}/blob/master/:path`,
       text: "在 GitHub 上查看此页",
     },
     footer: {
@@ -131,8 +140,31 @@ export default defineConfig<SiteThemeConfig>({
     hostname: siteUrl,
   },
 
-  // 生成哈希 - 路径对应表
-  buildEnd: (siteConfig) => {
-    return mapShortUrl(siteConfig, catalog);
+  buildEnd: async (siteConfig) => {
+    const units = catalog.sections.flatMap((section) =>
+      section.pages
+        .filter((page) => isPdfExportable(page.htmlPath, { include, exclude }))
+        .map((page) => ({
+          chapter: section.name,
+          html: page.htmlPath,
+          pdf: htmlToPdfPath(page.htmlPath),
+          url: page.publicPath,
+          title: page.title,
+        })),
+    );
+    await Promise.all([
+      mapShortUrl(siteConfig, catalog),
+      writeFile(path.join(siteConfig.outDir, "pdf-catalog.json"), JSON.stringify({ units })),
+    ]);
   },
+});
+
+export default withInlineEditor(config, {
+  repoRoot: contentRoot,
+  include: ["[0-9][0-9] */!(index).md"],
+  revision: process.env.EDITOR_CONTENT_REVISION,
+  staticPreview:
+    process.env.WORKERS_CI === "1"
+      ? { repository: GITHUB_REPOSITORY, branch: process.env.WORKERS_CI_BRANCH || "preview" }
+      : undefined,
 });

@@ -65,7 +65,11 @@ const normalizeSettings = (value: unknown): Partial<SiteSettings> => {
 
 const persistSettings = () => {
   if (typeof window === "undefined") return;
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // The preference still applies to this visit if browser storage is unavailable.
+  }
 };
 
 const applySiteSettings = () => {
