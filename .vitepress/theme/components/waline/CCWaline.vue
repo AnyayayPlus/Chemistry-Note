@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { annotation as createAnnotation } from "@waline/client/annotation";
 import { Waline } from "@waline/client/component";
 import { useData } from "vitepress";
 
@@ -15,6 +16,13 @@ const props = withDefaults(
 
 const { isDark } = useData();
 const { serverURL, path } = useWalineBase();
+const annotation = createAnnotation({
+  root: ".main > .vp-doc",
+  exclude: [".katex", ".mermaid"],
+  images: false,
+  display: "badge",
+  storage: "auto",
+});
 </script>
 
 <template>
@@ -24,14 +32,22 @@ const { serverURL, path } = useWalineBase();
     :dark="isDark"
     :meta="['nick', 'mail']"
     :no-rss="true"
+    :annotation="annotation"
     :locale="{
       placeholder: props.placeholder,
+      annotate: '评论',
+      annotationMissing: '原文已变更，暂时无法定位',
+      annotationRelocate: '重新定位',
+      annotationSelect: '请选择新的原文位置',
+      annotationLink: '查看讨论',
+      annotationClose: '关闭',
+      annotationError: '划线评论加载失败',
     }"
   />
 </template>
 
 <style scoped>
-[data-waline] {
+:global([data-waline]) {
   --waline-theme-color: var(--vp-c-brand-1);
   --waline-active-color: var(--vp-c-brand-2);
   --waline-white: var(--vp-button-brand-text);
@@ -41,16 +57,16 @@ const { serverURL, path } = useWalineBase();
   --waline-info-color: var(--vp-c-text-2);
   --waline-light-grey: var(--vp-c-text-2);
   --waline-border-color: var(--vp-c-divider);
-  --waline-bg-color: transparent;
+  --waline-bg-color: var(--vp-c-bg);
 }
 
-:deep(button) {
+:global([data-waline] button) {
   --waline-theme-color: var(--vp-button-brand-bg);
   --waline-active-color: var(--vp-button-brand-hover-bg);
 }
 
 @media print {
-  [data-waline] {
+  :global([data-waline]) {
     display: none;
   }
 }
