@@ -1,22 +1,44 @@
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitepress";
+import { withInlineEditor } from "vitepress-inline-editor/vitepress";
 
-import { buildNavItems } from "./siteData/nav";
-import { buildSidebarItems } from "./siteData/sidebar";
-import { buildTransformHead } from "./siteData/transformHead";
-import mapShortUrl from "./theme/components/shortUrl/mapShortUrl";
+import type { SiteThemeConfig } from "./shared/theme.ts";
+
+import { loadProjectConfig } from "../scripts/project-config.js";
+import { configureImageOptimization } from "./markdown/imageOptimization.ts";
+import { htmlToPdfPath, isPdfExportable } from "./shared/page.ts";
+import { GITHUB_REPOSITORY, GITHUB_URL, SITE_ORIGIN as siteUrl } from "./shared/site.ts";
+import { CONTENT_EXCLUDES, scanContent } from "./siteData/content.ts";
+import { contentPlugin } from "./siteData/contentPlugin.ts";
+import { buildNavItems } from "./siteData/nav.ts";
+import { buildSidebarItems } from "./siteData/sidebar.ts";
+import { buildTransformHead } from "./siteData/transformHead.ts";
+import mapShortUrl from "./theme/components/shortUrl/mapShortUrl.ts";
 
 const configDir = path.dirname(fileURLToPath(import.meta.url));
 const contentRoot = path.resolve(configDir, "..");
-const siteUrl = "https://chemistry-note.seeridia.top";
 const siteName = "Anyayay's Chemistry Note";
 const defaultDescription =
   "免费高中化学笔记，覆盖原子结构、有机化学、元素化合物、化学实验等核心板块，适合课堂学习与高考复习。";
-const navItems = buildNavItems(contentRoot);
-const sidebarItems = buildSidebarItems(contentRoot);
+const { include, exclude } = loadProjectConfig(contentRoot).export.pdf;
+const catalog = scanContent(contentRoot);
+const navItems = buildNavItems(catalog);
+const sidebarItems = buildSidebarItems(catalog);
 
-export default defineConfig({
+const config = defineConfig<SiteThemeConfig>({
+  srcExclude: CONTENT_EXCLUDES,
+  vite: {
+    plugins: [contentPlugin(contentRoot, () => catalog)],
+    server: {
+      proxy: {
+        "/api/editor/": process.env.EDITOR_API_ORIGIN || "http://127.0.0.1:8787",
+        "^/(?:api/account/(?:login|oidc/callback|session|profile|submissions|logout)|api/public/editor-contributors|u/[a-f0-9-]{36})(?:\\?|$)":
+          process.env.COMMUNITY_ACCOUNT_ORIGIN || "http://127.0.0.1:3000",
+      },
+    },
+  },
   title: siteName,
   description: defaultDescription,
   lang: "zh-CN",
@@ -43,6 +65,22 @@ export default defineConfig({
     ["meta", { name: "twitter:description", content: defaultDescription }],
     [
       "script",
+      {},
+      `;(() => {
+        try {
+          const settings = JSON.parse(localStorage.getItem("cc-site-settings") || "{}");
+          const root = document.documentElement;
+          root.classList.toggle("cc-hide-contributors", settings.contributorsDisplay === "hidden" ||
+            (!['compact', 'detailed', 'hidden'].includes(settings.contributorsDisplay) && settings.showContributors === false));
+          root.classList.toggle("cc-hide-outline", settings.showOutline === false);
+          root.classList.toggle("cc-hide-comments", settings.showComments === false);
+          root.classList.toggle("cc-font-serif", settings.fontFamily === "serif");
+          root.classList.toggle("cc-reading-lapis", settings.readingTheme === "lapis");
+        } catch {}
+      })();`,
+    ],
+    [
+      "script",
       {
         defer: "",
         src: "https://umami.seeridia.top/script.js",
@@ -63,11 +101,12 @@ export default defineConfig({
     ],
   ],
   themeConfig: {
+    pdfExport: { include, exclude },
     logo: "/images/icon.svg",
     siteTitle: "Chemistry Note",
     nav: navItems,
     sidebar: { "/": sidebarItems },
-    socialLinks: [{ icon: "github", link: "https://github.com/Seeridia/Chemistry-Note" }],
+    socialLinks: [{ icon: "github", link: GITHUB_URL }],
     search: {
       provider: "algolia",
       options: {
@@ -80,7 +119,7 @@ export default defineConfig({
       },
     },
     editLink: {
-      pattern: "https://github.com/Seeridia/Chemistry-Note/edit/master/:path",
+      pattern: `${GITHUB_URL}/blob/master/:path`,
       text: "在 GitHub 上查看此页",
     },
     footer: {
@@ -90,6 +129,7 @@ export default defineConfig({
   },
   markdown: {
     math: true,
+    config: configureImageOptimization,
   },
   rewrites: {
     "hidePage/shortUrl.md": "s.md",
@@ -100,8 +140,31 @@ export default defineConfig({
     hostname: siteUrl,
   },
 
-  // 生成哈希 - 路径对应表
-  buildEnd: (siteConfig) => {
-    mapShortUrl(siteConfig);
+  buildEnd: async (siteConfig) => {
+    const units = catalog.sections.flatMap((section) =>
+      section.pages
+        .filter((page) => isPdfExportable(page.htmlPath, { include, exclude }))
+        .map((page) => ({
+          chapter: section.name,
+          html: page.htmlPath,
+          pdf: htmlToPdfPath(page.htmlPath),
+          url: page.publicPath,
+          title: page.title,
+        })),
+    );
+    await Promise.all([
+      mapShortUrl(siteConfig, catalog),
+      writeFile(path.join(siteConfig.outDir, "pdf-catalog.json"), JSON.stringify({ units })),
+    ]);
   },
+});
+
+export default withInlineEditor(config, {
+  repoRoot: contentRoot,
+  include: ["[0-9][0-9] */!(index).md"],
+  revision: process.env.EDITOR_CONTENT_REVISION,
+  staticPreview:
+    process.env.WORKERS_CI === "1"
+      ? { repository: GITHUB_REPOSITORY, branch: process.env.WORKERS_CI_BRANCH || "preview" }
+      : undefined,
 });

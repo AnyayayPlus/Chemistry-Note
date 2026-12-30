@@ -1,29 +1,47 @@
-name: PR Checks
+name: Project Checks
 
 on:
   pull_request:
-  push:
-    branches:
-      - master
+  workflow_call:
+    inputs:
+      upload-build:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   check:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: actions/checkout@v7
         with:
-          bun-version: latest
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Install Dependencies
-        run: bun install --frozen-lockfile
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@v1.21.2
+        with:
+          version: 1.11.1
+          node-version-file: .node-version
+          cache: true
+          run-install: |
+            args: ["--frozen-lockfile"]
 
-      - name: Check Format
-        run: bun run format:check
+      - name: Check Project
+        run: vp run check
 
-      - name: Check Types
-        run: bunx tsc --noEmit
+      - name: Build Project
+        run: vp run docs:build
+
+      - name: Upload Site
+        if: inputs.upload-build == true
+        uses: actions/upload-artifact@v7
+        with:
+          name: site-dist
+          path: .vitepress/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1

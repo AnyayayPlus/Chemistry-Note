@@ -2,25 +2,29 @@
 import { useData } from "vitepress";
 import { computed } from "vue";
 
+import type { SiteThemeConfig } from "../../shared/theme.ts";
+
+import { htmlToPdfPath, isPdfExportable, sourceToHtmlPath } from "../../shared/page.ts";
+import { PDF_BASE_URL } from "../../shared/site.ts";
 import { trackUmamiEvent } from "../utils/umami";
+import CCPdfDownloadLink from "./CCPdfDownloadLink.vue";
 
-const { page } = useData();
-
-const PDF_BASE_URL = "https://cnb.cool/Seeridia/Chemistry-Note-File/-/git/raw/main/";
+const { page, theme } = useData<SiteThemeConfig>();
 
 const pdfUrl = computed(() => {
-  const filePath = page.value.filePath ?? "";
-  if (!filePath.endsWith(".md")) return "";
-  const pdfPath = filePath.replace(/\.md$/i, ".pdf");
+  const htmlPath = sourceToHtmlPath(page.value.relativePath || "");
+  const rules = theme.value.pdfExport;
+  if (!rules || !isPdfExportable(htmlPath, rules)) return "";
+  const pdfPath = htmlToPdfPath(htmlPath);
   return `${PDF_BASE_URL}${encodeURI(pdfPath)}?download=true`;
 });
 
-// 只有在文档页面才显示下载 PDF 按钮
-const isDocPage = computed(() => (page.value.frontmatter?.layout ?? "doc") === "doc");
-const shouldShow = computed(() => isDocPage.value && pdfUrl.value);
+const shouldShow = computed(
+  () => (page.value.frontmatter?.layout ?? "doc") === "doc" && Boolean(pdfUrl.value),
+);
 
-const trackPdfDownload = (kind: "page" | "all") => {
-  trackUmamiEvent(kind === "page" ? "pdf_download_page" : "pdf_download_all", {
+const trackPageDownload = () => {
+  trackUmamiEvent("pdf_download_page", {
     page_path: page.value.relativePath || page.value.filePath || "",
     page_title: page.value.title || "",
     source: "nav_download",
@@ -36,21 +40,15 @@ const trackPdfDownload = (kind: "page" | "all") => {
       :href="pdfUrl"
       target="_blank"
       rel="noopener"
-      @click="trackPdfDownload('page')"
+      @click="trackPageDownload"
     >
       <span class="CCPdfDownloadButtonBtnLabel">下载本页</span>
       <span class="CCPdfDownloadButtonBtnHint">PDF</span>
     </a>
-    <a
-      class="CCPdfDownloadButtonBtn"
-      href="https://umami.seeridia.top/q/e8e52FUHV"
-      target="_blank"
-      rel="noopener"
-      @click="trackPdfDownload('all')"
-    >
+    <CCPdfDownloadLink class="CCPdfDownloadButtonBtn" source="nav_download">
       <span class="CCPdfDownloadButtonBtnLabel">下载全部</span>
       <span class="CCPdfDownloadButtonBtnHint">PDF</span>
-    </a>
+    </CCPdfDownloadLink>
   </div>
 </template>
 
