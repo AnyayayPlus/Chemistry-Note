@@ -82,24 +82,6 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Build the account-enabled editor API
-        timeout-minutes: 15
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: ./Dockerfile
-          target: editor-api
-          platforms: linux/amd64
-          load: true
-          tags: ${{ env.IMAGE }}:editor-sha-${{ github.sha }}
-          provenance: false
-          sbom: false
-          cache-from: type=gha,scope=editor-api
-          cache-to: type=gha,mode=max,scope=editor-api
-
-      - name: Publish the matching editor API
-        run: docker push "${IMAGE}:editor-sha-${GITHUB_SHA}"
-
       - name: Push image to Tencent TCR
         id: push
         timeout-minutes: 10
@@ -147,11 +129,11 @@ jobs:
           jq -e '.message == "Application deployed successfully"' "$RUNNER_TEMP/dokploy-deploy-response.json" > /dev/null
           echo "Dokploy accepted the deployment request."
 
-      - name: Verify the live site, editor and community routes
+      - name: Verify the live site
         timeout-minutes: 7
         run: |
           for attempt in {1..30}; do
-            if node scripts/verify-editor-release.mjs; then exit 0; fi
+            if node scripts/verify-site-release.mjs; then exit 0; fi
             sleep 10
           done
           exit 1
@@ -163,6 +145,5 @@ jobs:
           echo "### Dokploy 部署镜像" >> "$GITHUB_STEP_SUMMARY"
           echo "Deploy target: ${IMAGE}:latest" >> "$GITHUB_STEP_SUMMARY"
           echo "${IMAGE}:sha-${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Editor API: ${IMAGE}:editor-sha-${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
           echo "Digest: ${IMAGE_DIGEST}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Verified the deployed site, authenticated submission mode and public contributor route." >> "$GITHUB_STEP_SUMMARY"
+          echo "Verified the deployed reading site." >> "$GITHUB_STEP_SUMMARY"

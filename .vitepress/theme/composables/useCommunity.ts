@@ -22,7 +22,7 @@ type ApiCommunityData = {
   appreciators: { name: string; amount: string; date: string | null; message?: string | null }[];
 };
 
-export const COMMUNITY_API = "https://chemistry-community.seeridia.top/api/public";
+const COMMUNITY_API = "https://chemistry-community.seeridia.top/api/public";
 
 function isCommunityData(value: unknown): value is ApiCommunityData {
   if (!value || typeof value !== "object") return false;
