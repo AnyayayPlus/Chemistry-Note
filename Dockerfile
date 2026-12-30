@@ -13,6 +13,11 @@ RUN printf '%s\n' \
     '    gzip_types text/css application/javascript application/json image/svg+xml;' \
     '    error_page 404 /404.html;' \
     '    location = /pdf-manifest.json {' \
+    '        limit_except GET { deny all; }' \
+    '        proxy_pass_request_headers off;' \
+    '        proxy_pass_request_body off;' \
+    '        proxy_set_header Content-Length "";' \
+    '        proxy_hide_header Set-Cookie;' \
     '        proxy_pass https://cnb.cool/Seeridia/Chemistry-Note-File/-/git/raw/main/pdf-manifest.json;' \
     '        proxy_ssl_server_name on;' \
     '        proxy_ssl_verify on;' \
