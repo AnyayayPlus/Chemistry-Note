@@ -1,198 +1,64 @@
-# export-pdf 调试说明
+# PDF 生成与发布
 
-本文档说明 `package.json` 中两个 PDF 导出命令的用途和调试方法：
+GitHub Actions 复用 VitePress 站点构建产物。Go 工具通过 chromedp 调用 Chromium，读取正文和原有主题 CSS，并通过 pdfcpu 添加页码、目录和书签。CNB 的 `main` 保存单元 PDF 和发布清单，全集存放在对应的 CNB Release 中。
 
-```json
-{
-  "scripts": {
-    "pdf:single": "node scripts/export-pdf.js --list scripts/pdf-repo-test.txt --out-dir pdf-repo-single --concurrency 1",
-    "pdf:all": "node scripts/export-pdf.js --concurrency 4"
-  }
-}
-```
+## 本地生成
 
-## 前置条件
-
-运行 PDF 导出前，需要先生成 VitePress 静态产物：
+需要 Go、Chromium 和 HarfBuzz 的 `hb-subset`（macOS 可用 `brew install go harfbuzz`，Ubuntu 可安装 `libharfbuzz-bin`）。可使用本机 Chromium，或通过 Playwright 安装仓库锁定的 Chromium。若工具找不到浏览器，设置 `PDF_CHROMIUM` 为浏览器可执行文件的路径。
 
 ```bash
+vp install --frozen-lockfile
 vp run docs:build
-```
-
-`scripts/export-pdf.js` 会读取 `.vitepress/dist` 下的 HTML 文件，并启动一个本地 HTTP 服务给 Playwright Chromium 访问。它不是直接读取 Markdown 文件，也不是通过 `file://` 打开页面。
-
-## 导出配置
-
-导出规则集中放在项目根目录的 `config.yml`：
-
-```yaml
-export:
-  changedPages:
-    outDir: ".github/changed-pages"
-    globalChange:
-      - ".vitepress/**"
-      - "public/**"
-      - "data/**"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "config.yml"
-    sourceExtensions:
-      - ".md"
-  pdf:
-    distDir: ".vitepress/dist"
-    outDir: "pdf-repo"
-    concurrency:
-      default: 2
-      min: 1
-      max: 8
-    include:
-      - "**/*.html"
-    exclude:
-      - "404.html"
-      - "**/index.html"
-      - "s.html"
-      - "README.html"
-      - "hidePage/**"
-    page:
-      format: "A4"
-      margin:
-        top: "10mm"
-        bottom: "10mm"
-        left: "10mm"
-        right: "10mm"
-```
-
-- `changedPages.outDir`：变更检测结果的默认输出目录。
-- `pdf.distDir`：VitePress 构建产物目录。
-- `pdf.outDir`：PDF 默认输出目录，命令行 `--out-dir` 可覆盖。
-- `pdf.concurrency`：PDF 导出并发的默认值和上下限。
-- `pdf.include`：正向规则，决定哪些 HTML 页面可以参与 PDF 导出。
-- `pdf.exclude`：反向规则，在正向命中后排除不需要导出的页面。
-- `pdf.page`：PDF 纸张和页边距。
-- `changedPages.globalChange`：这些路径变更时触发全量导出。
-- `changedPages.sourceExtensions`：增量检测时会映射为 HTML 页面的源文件后缀。
-
-## pdf:single
-
-```bash
-vp run pdf:single
-```
-
-等价于：
-
-```bash
-node scripts/export-pdf.js --list scripts/pdf-repo-test.txt --out-dir pdf-repo-single --concurrency 1
-```
-
-用途：只导出 `scripts/pdf-repo-test.txt` 中列出的页面，适合调试单页或少量页面的 PDF 样式、字体、表格换行、页脚页码等问题。
-
-参数说明：
-
-- `--list scripts/pdf-repo-test.txt`：指定要导出的 HTML 页面列表，每行一个相对 `.vitepress/dist` 的 HTML 路径。
-- `--out-dir pdf-repo-single`：PDF 输出到项目根目录下的 `pdf-repo-single`。
-- `--concurrency 1`：只开一个 Playwright 页面串行导出，方便观察日志，也能减少并发导致的资源干扰。
-
-列表文件示例：
-
-```txt
-03 分子空间结构与物质性质/01 价层电子对互斥模型.html
-02 微粒间作用力与物质性质/04 金属键 金属晶体.html
-```
-
-调试某一页时，把对应的 `.html` 路径写进 `scripts/pdf-repo-test.txt`，然后运行 `vp run pdf:single`。
-
-该列表文件用于本地调试，不提交到仓库。首次运行前可先创建：
-
-```bash
-touch scripts/pdf-repo-test.txt
-
-# 文件内容可以是
-# 03 分子空间结构与物质性质/01 价层电子对互斥模型.html
-# 02 微粒间作用力与物质性质/04 金属键 金属晶体.html
-```
-
-## pdf:all
-
-```bash
 vp run pdf:all
 ```
 
-等价于：
+成品位于 `output/pdf/`，复用的正文和字体保存在 `output/pdf-bodies/`。下面的命令试印单元，也可追加 `--force` 跳过正文缓存。
 
 ```bash
-node scripts/export-pdf.js --concurrency 4
+vp run pdf:all --unit '04 有机化学基础/05 烃的衍生物.html'
+go -C scripts/pdf test ./...
 ```
 
-用途：导出 `.vitepress/dist` 下所有符合条件的 HTML 页面，适合最终批量生成整站 PDF。
+打印页面复用 VitePress 的主题、MathJax 和笔记配图。打印约束集中在 `scripts/pdf/print.css`。固定版本的 Noto Sans SC 下载后会验证 SHA-256，HarfBuzz 将字体轴固定为常规和粗体。已有同一文件时，可传 `--font-source /path/to/NotoSansSC-VF.ttf`。
 
-参数说明：
+## 站内编辑试点接入
 
-- 未传 `--list`：脚本会自动扫描 `.vitepress/dist/**/*.html`。
-- 未传 `--out-dir`：PDF 输出到 `config.yml` 中的 `export.pdf.outDir`。
-- `--concurrency 4`：同时使用 4 个 Playwright 页面并发导出，速度比单页调试快。
+站点和投稿 API 从 npm 安装同一确切版本的 `vitepress-inline-editor`。升级刚发布的 Beta 时，在 `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 中加入该版本，再运行 `pnpm add --save-exact vitepress-inline-editor@<版本号>`。锁文件更新后移除旧版本的例外，将工作区配置、`package.json` 和 `pnpm-lock.yaml` 一起提交。[编辑器源码](https://github.com/Seeridia/vitepress-inline-editor) · [npm 版本](https://www.npmjs.com/package/vitepress-inline-editor?activeTab=versions)
 
-脚本会自动忽略以下页面：
+VitePress 构建读取当前 Git SHA。本地联调或没有 Git 元数据的构建环境可用 `EDITOR_CONTENT_REVISION` 指定内容仓库的已知提交。
 
-- `404.html`
-- `s.html`
-- `README.html`
-- `index.html`
-- 任意目录下的 `index.html`
-- `hidePage/**`
+站点容器与本地 Vite 开发服务通过 `EDITOR_API_ORIGIN` 把同源 `/api/editor/` 转发到投稿服务，默认上游为 `http://127.0.0.1:8787`。分容器运行时填入能从站点容器访问的服务地址。投稿服务使用站点实际来源 `SITE_ORIGIN`、`CONTENT_BRANCH=master` 和 `EDITOR_PATHS='["[0-9][0-9] */!(index).md"]'`。启动示例：
 
-## 输出规则
-
-输出 PDF 会保留 HTML 的目录结构，并把后缀从 `.html` 替换为 `.pdf`。
-
-例如：
-
-```txt
-.vitepress/dist/03 分子空间结构与物质性质/01 价层电子对互斥模型.html
+```sh
+pnpm exec vitepress-editor-api --env-file /path/to/editor.env
 ```
 
-使用 `pdf:single` 后会输出为：
+本地投稿 API 使用下方的账号与仓库配置，HTTP 联调时用 `cc_reader` 作为 `EDITOR_ACCOUNT_COOKIE`。站点通过同源的 `/api/public/editor-contributors` 读取外部贡献者，本地可用 `VITE_EDITOR_CONTRIBUTORS_API` 覆盖。
 
-```txt
-pdf-repo-single/03 分子空间结构与物质性质/01 价层电子对互斥模型.pdf
-```
+<!-- 维护者联调时，在主站文章的浏览器控制台运行 window.setChemistryEditor(true) 显示「编辑此页」，运行 window.setChemistryEditor(false) 隐藏。开关保存在当前标签页，刷新和登录返回后继续生效。 -->
 
-使用 `pdf:all` 后会输出为：
+启动站点开发服务后，运行 `pnpm run test:editor` 检查编辑开关、取消或完成登录后恢复草稿、投稿回执和按文章展示的名单。可用 `EDITOR_TEST_ORIGIN` 指定开发服务地址，`PLAYWRIGHT_CHANNEL=chrome` 使用本机 Chrome。
 
-```txt
-pdf-repo/03 分子空间结构与物质性质/01 价层电子对互斥模型.pdf
-```
+### Cloudflare PR 预览
 
-## 常见调试方法
+阅读文章时，站点按显示设置读取公开署名。启用编辑试用的标签页会在可编辑文章加载侧边入口。点击「编辑此页」才下载工作区、公式样式和 Git 原稿，切换到源码或分屏时再下载源码编辑器。预览测试会在浏览器中检查这些加载时机。
 
-### 只调试一页
+Workers Builds 在构建时为每篇可编辑文章生成该 Git 提交的原稿。预览 Worker 用静态资源绑定提供同源 `GET /api/editor/source`。点击「编辑此页」后，整篇笔记进入可视化编辑。点击公式可修改 LaTeX 或化学式并预览，底部的「插入公式」也能添加行内或独立公式。工具栏还支持列表、引用、表格、切换视图和查看差异。草稿支持刷新恢复。正式投稿由接入社区账号的站点处理。
 
-1. 先运行 `vp run docs:build`。
-2. 把目标页面的 HTML 路径写入 `scripts/pdf-repo-test.txt`。
-3. 运行 `vp run pdf:single`。
-4. 查看 `pdf-repo-single` 中生成的 PDF。
+本地复现可先运行 `WORKERS_CI=1 WORKERS_CI_BRANCH=preview vp run docs:build`，再用 `wrangler dev --local` 启动预览。运行 `EDITOR_TEST_ORIGIN=<预览地址> vp run test:editor-preview` 可直接验证本地或 Cloudflare 上的 Worker，校验内容与当前 Git 提交一致。测试其他提交时可设置 `EDITOR_TEST_REVISION`。
 
-### 查看字体加载信息
+## GitHub Actions
 
-脚本支持通过环境变量输出字体调试信息：
+- **Build and Publish PDFs** 手动运行时默认提供预览制品。线上自动发布由 `PDF_PUBLISH_ENABLED=true` 启用。
+- `master` 推送通过部署工作流调用 PDF 工作流，复用站点构建制品。只有发布步骤使用 `CNB_TOKEN`，需要目标仓库的 Git 写入和 Release 附件权限。
+- 首次发布会检查旧版 CNB 文件的校验值，再随新单元和发布清单一起删除旧流水线。已清理旧文件的 CNB 仓库也可直接发布。
+- 全集附件通过校验后才提交发布清单。顶部下载菜单读取同源清单，直接下载当前全集。清单暂时不可用时使用上一版下载链接。
+- 回滚时在 CNB 一并恢复上一版单元 PDF 和清单，并保留关闭旧合并流程的修改。
 
-```bash
-DEBUG_PDF_FONTS=1 vp run pdf:single
-```
+## 站内投稿服务
 
-日志中会打印当前页面是否加载 Google Font、字体检查结果、实际计算出的 `font-family` 和 `font-weight`。
+站点发布作业使用相同的编辑器包生成静态站镜像和 `editor-sha-<commit>` 投稿 API 镜像。投稿 API 部署在内部网络。沿用已有组织 GitHub App，设置 `GITHUB_APP_ID`、`GITHUB_APP_PRIVATE_KEY_FILE` 和持久的 `EDITOR_SESSION_SECRET`。指定安装 ID 时使用 `GITHUB_INSTALLATION_ID`，省略时编辑器会根据目标仓库查询。
 
-### 使用 Google Font
+设置 `SITE_ORIGIN=https://chemistry-note.seeridia.top`，将 `EDITOR_ACCOUNT_URL` 和 `EDITOR_CONTRIBUTIONS_URL` 分别指向社区服务内网的 `/api/internal/editor-identity` 和 `/api/internal/editor-contributions`，两端配置同一 `EDITOR_CONTRIBUTIONS_TOKEN`。此镜像要求账号模式，编辑范围与 VitePress 配置一致。
 
-默认不会主动加载 Google Font。如果需要测试在线字体，可以运行：
-
-```bash
-PDF_USE_GOOGLE_FONT=1 vp run pdf:single
-```
-
-也可以同时打开字体调试：
-
-```bash
-DEBUG_PDF_FONTS=1 PDF_USE_GOOGLE_FONT=1 vp run pdf:single
-```
-
-注意：启用 Google Font 依赖网络环境；如果网络不可用，建议优先确认本地系统是否安装了 `Noto Sans SC`、`Noto Sans CJK SC`、`Source Han Sans SC`、`Microsoft YaHei` 或 `PingFang SC`。
+静态站容器用 `EDITOR_API_ORIGIN` 连接投稿服务，用 `COMMUNITY_ACCOUNT_ORIGIN` 连接社区服务，填写从容器可达的实际源站。登录回调由社区服务处理，`/u/<公开ID>` 是可直接访问的个人主页。生产登录回调、会话与本人投稿响应需绕过 CDN 缓存。

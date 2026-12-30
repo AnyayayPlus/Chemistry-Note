@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, shallowRef, useTemplateRef } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from "vue";
 
-import type { SiteFontFamily } from "../composables/useSiteSettings";
+import type {
+  ContributorsDisplay,
+  ReadingTheme,
+  SiteFontFamily,
+} from "../composables/useSiteSettings";
 
 import { useSiteSettings } from "../composables/useSiteSettings";
 
@@ -10,6 +14,7 @@ defineProps<{
 }>();
 
 const { settings, updateSiteSettings, resetSiteSettings } = useSiteSettings();
+const isInteractive = shallowRef(false);
 const isOpen = shallowRef(false);
 const dialogRef = useTemplateRef<HTMLDivElement>("dialog");
 
@@ -20,6 +25,11 @@ const openDialog = async () => {
   dialogRef.value?.focus();
 };
 
+onMounted(() => {
+  isInteractive.value = true;
+  window.addEventListener("keydown", onKeydown);
+});
+
 const closeDialog = () => {
   isOpen.value = false;
   document.body.classList.remove("cc-settings-modal-open");
@@ -29,29 +39,28 @@ const onKeydown = (event: KeyboardEvent) => {
   if (event.key === "Escape" && isOpen.value) closeDialog();
 };
 
-const updateBooleanSetting = (
-  key: "showContributors" | "showOutline" | "showComments",
-  event: Event,
-) => {
+const updateBooleanSetting = (key: "showOutline" | "showComments", event: Event) => {
   updateSiteSettings(key, (event.target as HTMLInputElement).checked);
+};
+
+const updateContributorsDisplay = (event: Event) => {
+  updateSiteSettings(
+    "contributorsDisplay",
+    (event.target as HTMLSelectElement).value as ContributorsDisplay,
+  );
 };
 
 const updateFontFamily = (event: Event) => {
   updateSiteSettings("fontFamily", (event.target as HTMLSelectElement).value as SiteFontFamily);
 };
 
+const updateReadingTheme = (event: Event) => {
+  updateSiteSettings("readingTheme", (event.target as HTMLSelectElement).value as ReadingTheme);
+};
+
 onBeforeUnmount(() => {
   document.body.classList.remove("cc-settings-modal-open");
-});
-
-if (typeof window !== "undefined") {
-  window.addEventListener("keydown", onKeydown);
-}
-
-onBeforeUnmount(() => {
-  if (typeof window !== "undefined") {
-    window.removeEventListener("keydown", onKeydown);
-  }
+  window.removeEventListener("keydown", onKeydown);
 });
 </script>
 
@@ -60,6 +69,7 @@ onBeforeUnmount(() => {
     class="cc-settings-trigger"
     :class="{ 'cc-settings-trigger--screen': screenMenu }"
     type="button"
+    :disabled="!isInteractive"
     aria-label="打开显示配置"
     title="显示配置"
     @click="openDialog"
@@ -117,14 +127,17 @@ onBeforeUnmount(() => {
         </header>
 
         <div class="cc-settings-dialog__body">
-          <label class="cc-settings-option">
-            <span class="cc-settings-option__text">显示「本文贡献者」</span>
-            <input
-              class="cc-settings-option__control"
-              type="checkbox"
-              :checked="settings.showContributors"
-              @change="updateBooleanSetting('showContributors', $event)"
-            />
+          <label class="cc-settings-select">
+            <span class="cc-settings-select__label">本文贡献者</span>
+            <select
+              class="cc-settings-select__control"
+              :value="settings.contributorsDisplay"
+              @change="updateContributorsDisplay"
+            >
+              <option value="compact">缩略显示</option>
+              <option value="detailed">详细显示</option>
+              <option value="hidden">不显示</option>
+            </select>
           </label>
 
           <label class="cc-settings-option">
@@ -145,6 +158,18 @@ onBeforeUnmount(() => {
               :checked="settings.showComments"
               @change="updateBooleanSetting('showComments', $event)"
             />
+          </label>
+
+          <label class="cc-settings-select">
+            <span class="cc-settings-select__label">阅读主题</span>
+            <select
+              class="cc-settings-select__control"
+              :value="settings.readingTheme"
+              @change="updateReadingTheme"
+            >
+              <option value="default">默认</option>
+              <option value="lapis">Lapis</option>
+            </select>
           </label>
 
           <label class="cc-settings-select">
@@ -182,8 +207,13 @@ onBeforeUnmount(() => {
   transition: color 0.25s;
 }
 
-.cc-settings-trigger:hover {
+.cc-settings-trigger:enabled:hover {
   color: var(--vp-c-brand-1);
+}
+
+.cc-settings-trigger:disabled {
+  color: var(--vp-c-text-3);
+  cursor: default;
 }
 
 .cc-settings-trigger--screen {

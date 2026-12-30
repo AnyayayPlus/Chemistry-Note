@@ -19,13 +19,13 @@ description: "Anyayay's Chemistry Note 的使用说明，包括如何浏览、�
 ## 如何下载 PDF？
 
 1. 顶部的菜单展开后的「下载」可以直接下载当前访问页的 PDF 文件。
-2. 点此链接下载全部章节的 PDF 文件合集: [下载 PDF](https://umami.seeridia.top/q/e8e52FUHV)。
+2. <CCPdfDownloadLink source="readme" fallback="/#pdf-download">下载全部章节的 PDF</CCPdfDownloadLink>。
 
 ## 发现错误？
 
 如果在使用中发现任何问题，欢迎通过 [错误反馈](./错误反馈.md) 来帮助我们改善。我们会在下面的 [反馈者名录](#反馈者名录) 中列出所有帮助反馈问题的朋友。
 
-当然，如果你懒，你也可以直接在对应章节的评论区中直接留言。
+当然，如果你懒，你也可以直接在对应文本划线评论或在章节的评论区中直接留言。
 
 如果你希望直接参与完善项目，可以查看 [贡献指南](./贡献指南.md)。
 
@@ -43,6 +43,7 @@ description: "Anyayay's Chemistry Note 的使用说明，包括如何浏览、�
 <script setup>
 import { VPTeamMembers } from 'vitepress/theme'
 import { CCAppreciators, CCAppreciatePayments, CCFeedbackers } from '/.vitepress/theme/components'
+import CCPdfDownloadLink from '/.vitepress/theme/components/CCPdfDownloadLink.vue'
 
 import { useCommunity } from '/.vitepress/theme/composables/useCommunity'
 
