@@ -1,155 +1,168 @@
-name: Deploy to Production Server
+name: Check and Publish Chemistry Note
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - master
 
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ${{ vars.TCR_REGISTRY || 'ccr.ccs.tencentyun.com' }}
+  TCR_NAMESPACE: ${{ vars.TCR_NAMESPACE }}
+  TCR_REPOSITORY: ${{ vars.TCR_REPOSITORY }}
+  IMAGE: ${{ vars.TCR_REGISTRY || 'ccr.ccs.tencentyun.com' }}/${{ vars.TCR_NAMESPACE }}/${{ vars.TCR_REPOSITORY }}
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
 jobs:
-  build-and-deploy:
+  validate:
     if: ${{ github.repository_owner == 'AnyayayPlus' }}
+    uses: ./.github/workflows/check.yml
+    with:
+      upload-build: true
+
+  publish:
+    needs: validate
+    if: github.repository_owner == 'AnyayayPlus' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.MIGRATION_FREEZE != 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
-      # 第一步：迁出代码
-      - name: Checkout Code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      # 第二步：设置 Bun 环境
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      # 第三步：安装依赖
-      - name: Install Dependencies
-        run: bun install
-
-      # 第四步：打包项目
-      - name: Build Project
-        run: bun run docs:build
-
-      # 第五步：检测变更页面
-      - name: Detect changed pages
-        id: changed_pages
+      - name: Validate repository variables
+        shell: bash
+        env:
+          DOKPLOY_WEBHOOK_URL: ${{ secrets.DOKPLOY_WEBHOOK_URL }}
         run: |
-          bun scripts/changed-pages.js --base "${{ github.event.before }}" --head "${{ github.sha }}" --out-dir .github/changed-pages
-          export_all=$(cat .github/changed-pages/export-all.txt)
-          changed_count=$(grep -c . .github/changed-pages/changed-pages.txt || true)
-          deleted_count=$(grep -c . .github/changed-pages/deleted-pages.txt || true)
-          echo "export_all=$export_all" >> $GITHUB_OUTPUT
-          echo "changed_count=$changed_count" >> $GITHUB_OUTPUT
-          echo "deleted_count=$deleted_count" >> $GITHUB_OUTPUT
+          for variable in TCR_NAMESPACE TCR_REPOSITORY DOKPLOY_WEBHOOK_URL; do
+            if [[ -z "${!variable}" ]]; then
+              echo "::error::Missing Actions variable or secret: $variable"
+              exit 1
+            fi
+          done
 
-      # 第六步：上传构建产物供 PDF 导出使用
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download built site
+        uses: actions/download-artifact@v8
         with:
           name: site-dist
-          path: |
-            .vitepress/dist
-            .github/changed-pages
-          retention-days: 1
+          path: .vitepress/dist/
 
-      # 第七步：部署到服务器
-      - name: Deploy to Server
-        uses: appleboy/scp-action@v1.0.0
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to Tencent TCR
+        uses: docker/login-action@v4
         with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          source: ".vitepress/dist/*"
-          target: ${{ secrets.TARGET_DIR }}
-          strip_components: 2
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.TCR_USERNAME }}
+          password: ${{ secrets.TCR_PASSWORD }}
 
-  export-pdfs:
-    needs: build-and-deploy
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
+      - name: Build and load image
+        id: build
+        timeout-minutes: 15
+        uses: docker/build-push-action@v7
         with:
-          fetch-depth: 0
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: |
+            ${{ env.IMAGE }}:sha-${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          provenance: false
+          sbom: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
-      - name: Download build artifacts
-        uses: actions/download-artifact@v4
+      - name: Build the account-enabled editor API
+        timeout-minutes: 15
+        uses: docker/build-push-action@v7
         with:
-          name: site-dist
-          path: .
+          context: .
+          file: ./Dockerfile
+          target: editor-api
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE }}:editor-sha-${{ github.sha }}
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=editor-api
+          cache-to: type=gha,mode=max,scope=editor-api
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
+      - name: Publish the matching editor API
+        run: docker push "${IMAGE}:editor-sha-${GITHUB_SHA}"
 
-      - name: Install Dependencies
-        run: bun install
-
-      - name: Install CJK fonts
+      - name: Push image to Tencent TCR
+        id: push
+        timeout-minutes: 10
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y fonts-noto-cjk fonts-noto-cjk-extra
-          sudo fc-cache -fv
-
-      - name: Read changed pages info
-        id: changed_pages
-        run: |
-          export_all=$(cat .github/changed-pages/export-all.txt 2>/dev/null || echo "false")
-          changed_count=$(grep -c . .github/changed-pages/changed-pages.txt 2>/dev/null || true)
-          deleted_count=$(grep -c . .github/changed-pages/deleted-pages.txt 2>/dev/null || true)
-          echo "export_all=$export_all" >> $GITHUB_OUTPUT
-          echo "changed_count=$changed_count" >> $GITHUB_OUTPUT
-          echo "deleted_count=$deleted_count" >> $GITHUB_OUTPUT
-
-      - name: Clone CNB PDF Repository
-        if: steps.changed_pages.outputs.export_all == 'true' || steps.changed_pages.outputs.changed_count != '0' || steps.changed_pages.outputs.deleted_count != '0'
-        run: |
-          git clone --depth 1 https://cnb:${{ secrets.CNB_TOKEN }}@cnb.cool/Seeridia/Chemistry-Note-File.git pdf-repo
-
-      - name: Install Playwright Browsers
-        if: steps.changed_pages.outputs.export_all == 'true' || steps.changed_pages.outputs.changed_count != '0'
-        run: npx playwright install --with-deps chromium
-
-      - name: Export PDFs (all)
-        if: steps.changed_pages.outputs.export_all == 'true'
-        run: |
-          cores=$(nproc)
-          concurrency=$(( cores * 2 ))
-          [ "$concurrency" -gt 8 ] && concurrency=8
-          PDF_USE_GOOGLE_FONT=1 bun scripts/export-pdf.js --out-dir pdf-repo --concurrency "$concurrency"
-
-      - name: Export PDFs (changed)
-        if: steps.changed_pages.outputs.export_all != 'true' && steps.changed_pages.outputs.changed_count != '0'
-        run: |
-          cores=$(nproc)
-          concurrency=$(( cores * 2 ))
-          [ "$concurrency" -gt 8 ] && concurrency=8
-          PDF_USE_GOOGLE_FONT=1 bun scripts/export-pdf.js --list .github/changed-pages/changed-pages.txt --out-dir pdf-repo --concurrency "$concurrency"
-
-      - name: Remove deleted PDFs
-        if: steps.changed_pages.outputs.deleted_count != '0'
-        run: |
-          while IFS= read -r file; do
-            [ -z "$file" ] && continue
-            pdf="${file%.html}.pdf"
-            rm -f "pdf-repo/$pdf"
-          done < .github/changed-pages/deleted-pages.txt
-
-      - name: Push PDF updates
-        if: steps.changed_pages.outputs.export_all == 'true' || steps.changed_pages.outputs.changed_count != '0' || steps.changed_pages.outputs.deleted_count != '0'
-        run: |
-          cd pdf-repo
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          if [ -z "$(git status --porcelain)" ]; then
-            echo "No PDF changes to push."
-            exit 0
+          set -o pipefail
+          docker push "${IMAGE}:sha-${GITHUB_SHA}" | tee "$RUNNER_TEMP/tcr-push.log"
+          digest=$(sed -n 's/.*digest: \(sha256:[a-f0-9]\{64\}\).*/\1/p' "$RUNNER_TEMP/tcr-push.log" | tail -n 1)
+          if [[ -z "$digest" ]]; then
+            echo "::error::Push completed without a registry digest in the output"
+            exit 1
           fi
-          git checkout --orphan temp-sync
-          git add -A
-          git commit -m "Sync PDFs from ${{ github.sha }}"
-          git branch -M main
-          git push --force origin main
+          docker push "${IMAGE}:latest" | tee "$RUNNER_TEMP/tcr-latest-push.log"
+          latest_digest=$(sed -n 's/.*digest: \(sha256:[a-f0-9]\{64\}\).*/\1/p' "$RUNNER_TEMP/tcr-latest-push.log" | tail -n 1)
+          if [[ "$latest_digest" != "$digest" ]]; then
+            echo "::error::latest and SHA tags must resolve to the same image digest"
+            exit 1
+          fi
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Trigger Dokploy deployment
+        timeout-minutes: 2
+        env:
+          DOKPLOY_WEBHOOK_URL: ${{ secrets.DOKPLOY_WEBHOOK_URL }}
+        run: |
+          umask 077
+          jq -n \
+            --arg image "${IMAGE}:latest" \
+            --arg sha "$GITHUB_SHA" \
+            '{registry_package: {package_version: {package_url: $image, container_metadata: {tag: {name: "latest"}}}}, head_commit: {id: $sha}}' \
+            > "$RUNNER_TEMP/dokploy-deploy-request.json"
+          # The supported registry_package payload lets Dokploy check the image and tag.
+          http_code=$(curl --fail --silent --show-error --connect-timeout 10 --max-time 60 \
+            -X POST "$DOKPLOY_WEBHOOK_URL" \
+            -H "accept: application/json" \
+            -H "Content-Type: application/json" \
+            -H "x-github-event: registry_package" \
+            --data-binary "@$RUNNER_TEMP/dokploy-deploy-request.json" \
+            --output "$RUNNER_TEMP/dokploy-deploy-response.json" \
+            --write-out '%{http_code}')
+          if [[ "$http_code" != "200" ]]; then
+            echo "::error::Dokploy webhook rejected the request (HTTP $http_code). Check Auto Deploy and the configured image/tag."
+            exit 1
+          fi
+          jq -e '.message == "Application deployed successfully"' "$RUNNER_TEMP/dokploy-deploy-response.json" > /dev/null
+          echo "Dokploy accepted the deployment request."
+
+      - name: Verify the live site, editor and community routes
+        timeout-minutes: 7
+        run: |
+          for attempt in {1..30}; do
+            if node scripts/verify-editor-release.mjs; then exit 0; fi
+            sleep 10
+          done
+          exit 1
+
+      - name: Show deployment image
+        env:
+          IMAGE_DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          echo "### Dokploy 部署镜像" >> "$GITHUB_STEP_SUMMARY"
+          echo "Deploy target: ${IMAGE}:latest" >> "$GITHUB_STEP_SUMMARY"
+          echo "${IMAGE}:sha-${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Editor API: ${IMAGE}:editor-sha-${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Digest: ${IMAGE_DIGEST}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Verified the deployed site, authenticated submission mode and public contributor route." >> "$GITHUB_STEP_SUMMARY"

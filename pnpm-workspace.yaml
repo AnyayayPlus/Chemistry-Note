@@ -1,0 +1,19 @@
+catalog:
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
+  vite-plus: 1.11.1
+minimumReleaseAgeExclude:
+  - vitepress-inline-editor@0.1.0-beta.4
+  - "@waline/api@1.3.0"
+  - "@waline/client@3.18.0"
+overrides:
+  vite@*: "catalog:"
+  "@xmldom/xmldom@<0.9.12": ^0.9.12
+  # Keep the final MathJax 3 release instead of pnpm's undeprecated 3.2.1 fallback.
+  mathjax-full: 3.2.2
+  # Preserve mhchem subscripts inside Markdown emphasis.
+  oxfmt: 0.70.0
+peerDependencyRules:
+  allowAny:
+    - vite
+  allowedVersions:
+    vite: "*"

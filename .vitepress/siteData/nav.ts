@@ -1,14 +1,12 @@
 import type { DefaultTheme } from "vitepress";
 
-import { encodeLink, getSections } from "./sidebar";
+import type { ContentCatalog } from "./content.ts";
 
-export const buildNavItems = (rootDir: string): DefaultTheme.NavItem[] => {
-  const sections = getSections(rootDir);
-
-  const items: DefaultTheme.NavItemWithLink[] = sections.map((sectionName) => {
-    const link = `/${sectionName}/index`;
-    return { text: sectionName, link: encodeLink(link) };
-  });
+export const buildNavItems = (catalog: ContentCatalog): DefaultTheme.NavItem[] => {
+  const items: DefaultTheme.NavItemWithLink[] = catalog.sections.map((section) => ({
+    text: section.name,
+    link: section.routePath,
+  }));
 
   return [
     { text: "首页", link: "/" },
@@ -24,5 +22,6 @@ export const buildNavItems = (rootDir: string): DefaultTheme.NavItem[] => {
       text: "下载",
       items: [{ component: "CCPdfDownloadButton" }],
     },
+    { component: "CCSiteSettings" },
   ];
 };

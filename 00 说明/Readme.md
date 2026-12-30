@@ -19,13 +19,13 @@ description: "Anyayay's Chemistry Note 的使用说明，包括如何浏览、�
 ## 如何下载 PDF？
 
 1. 顶部的菜单展开后的「下载」可以直接下载当前访问页的 PDF 文件。
-2. 点此链接下载全部章节的 PDF 文件合集: [下载 PDF](https://umami.seeridia.top/q/e8e52FUHV)。
+2. <CCPdfDownloadLink source="readme" fallback="/#pdf-download">下载全部章节的 PDF</CCPdfDownloadLink>。
 
 ## 发现错误？
 
 如果在使用中发现任何问题，欢迎通过 [错误反馈](./错误反馈.md) 来帮助我们改善。我们会在下面的 [反馈者名录](#反馈者名录) 中列出所有帮助反馈问题的朋友。
 
-当然，如果你懒，你也可以直接在对应章节的评论区中直接留言。
+当然，如果你懒，你也可以直接在对应文本划线评论或在章节的评论区中直接留言。
 
 如果你希望直接参与完善项目，可以查看 [贡献指南](./贡献指南.md)。
 
@@ -43,13 +43,11 @@ description: "Anyayay's Chemistry Note 的使用说明，包括如何浏览、�
 <script setup>
 import { VPTeamMembers } from 'vitepress/theme'
 import { CCAppreciators, CCAppreciatePayments, CCFeedbackers } from '/.vitepress/theme/components'
+import CCPdfDownloadLink from '/.vitepress/theme/components/CCPdfDownloadLink.vue'
 
-import appreciators from "/data/appreciators.json"
-import members from '/data/members'
-import feedbackers from '/data/feedbackers.json'
+import { useCommunity } from '/.vitepress/theme/composables/useCommunity'
 
-const appreciatorsList = appreciators.appreciators
-const membersList = members.members
+const { community, status, loadCommunity } = useCommunity()
 
 const appreciatePayments = [
   {
@@ -67,7 +65,12 @@ const appreciatePayments = [
 
 如果有空？欢迎加入我们，一起完善这个项目！
 
-<VPTeamMembers size="small" :members="membersList"/>
+<p v-if="status === 'loading'" role="status">名单加载中…</p>
+<p v-else-if="status === 'error'" role="status">
+  名单暂时无法加载。<button type="button" style="color: var(--vp-c-brand-1); text-decoration: underline" @click="loadCommunity">重试</button>
+</p>
+
+<VPTeamMembers v-if="status === 'ready'" size="small" :members="community.members"/>
 
 > [!NOTE]
 > 当前该笔记项目正在寻找共建者！（有意者与我联系 seeridia@gmail.com ）
@@ -76,7 +79,7 @@ const appreciatePayments = [
 
 感谢下面这些朋友对本项目中存在的问题进行反馈：
 
-<CCFeedbackers :items="feedbackers.feedbackers" />
+<CCFeedbackers v-if="status === 'ready'" :items="community.feedbackers" />
 
 > 目前收录的反馈者名单较新（2026 年后），对于之前反馈过问题的朋友，如果没有出现在名单中，请及时与我联系，我会补充上去的！
 
@@ -110,4 +113,4 @@ const appreciatePayments = [
 
 感谢下面这些朋友对本项目的赞赏支持：
 
-<CCAppreciators :items="appreciatorsList" />
+<CCAppreciators v-if="status === 'ready'" :items="community.appreciators" />
