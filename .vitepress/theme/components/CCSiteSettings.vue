@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, shallowRef, useTemplateRef } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from "vue";
 
 import type {
   ContributorsDisplay,
@@ -14,6 +14,7 @@ defineProps<{
 }>();
 
 const { settings, updateSiteSettings, resetSiteSettings } = useSiteSettings();
+const isInteractive = shallowRef(false);
 const isOpen = shallowRef(false);
 const dialogRef = useTemplateRef<HTMLDivElement>("dialog");
 
@@ -23,6 +24,11 @@ const openDialog = async () => {
   await nextTick();
   dialogRef.value?.focus();
 };
+
+onMounted(() => {
+  isInteractive.value = true;
+  window.addEventListener("keydown", onKeydown);
+});
 
 const closeDialog = () => {
   isOpen.value = false;
@@ -54,16 +60,7 @@ const updateReadingTheme = (event: Event) => {
 
 onBeforeUnmount(() => {
   document.body.classList.remove("cc-settings-modal-open");
-});
-
-if (typeof window !== "undefined") {
-  window.addEventListener("keydown", onKeydown);
-}
-
-onBeforeUnmount(() => {
-  if (typeof window !== "undefined") {
-    window.removeEventListener("keydown", onKeydown);
-  }
+  window.removeEventListener("keydown", onKeydown);
 });
 </script>
 
@@ -72,6 +69,7 @@ onBeforeUnmount(() => {
     class="cc-settings-trigger"
     :class="{ 'cc-settings-trigger--screen': screenMenu }"
     type="button"
+    :disabled="!isInteractive"
     aria-label="打开显示配置"
     title="显示配置"
     @click="openDialog"
@@ -209,8 +207,13 @@ onBeforeUnmount(() => {
   transition: color 0.25s;
 }
 
-.cc-settings-trigger:hover {
+.cc-settings-trigger:enabled:hover {
   color: var(--vp-c-brand-1);
+}
+
+.cc-settings-trigger:disabled {
+  color: var(--vp-c-text-3);
+  cursor: default;
 }
 
 .cc-settings-trigger--screen {
