@@ -1,6 +1,9 @@
 name: Project Checks
 
 on:
+  push:
+    branches:
+      - test/page-editor
   pull_request:
   workflow_call:
     inputs:

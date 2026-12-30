@@ -119,7 +119,7 @@ const config = defineConfig<SiteThemeConfig>({
       },
     },
     editLink: {
-      pattern: `${GITHUB_URL}/blob/master/:path`,
+      pattern: `${GITHUB_URL}/blob/test/page-editor/:path`,
       text: "在 GitHub 上查看此页",
     },
     footer: {
@@ -165,6 +165,9 @@ export default withInlineEditor(config, {
   revision: process.env.EDITOR_CONTENT_REVISION,
   staticPreview:
     process.env.WORKERS_CI === "1"
-      ? { repository: GITHUB_REPOSITORY, branch: process.env.WORKERS_CI_BRANCH || "preview" }
+      ? {
+          repository: GITHUB_REPOSITORY,
+          branch: process.env.WORKERS_CI_BRANCH || "test/page-editor",
+        }
       : undefined,
 });

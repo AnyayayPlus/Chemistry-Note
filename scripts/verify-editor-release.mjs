@@ -2,7 +2,13 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
-const origin = process.argv[2] ?? "https://chemistry-note.seeridia.top";
+const origin = process.argv[2];
+if (
+  !origin ||
+  ["chemistry-note.seeridia.top", "cn.seeridia.top"].includes(new URL(origin).hostname)
+) {
+  throw new Error("Specify the isolated test site origin, not the production site");
+}
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
 const revision = git("rev-parse", "HEAD").trim();
 
