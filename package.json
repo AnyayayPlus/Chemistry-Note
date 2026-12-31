@@ -30,7 +30,7 @@
     "prepare": "vp config --no-agent",
     "pdf:all": "go -C scripts/pdf run . build",
     "check": "vp check && vp run typecheck && vp run test:pages",
-    "test:pages": "node --test scripts/page-rules.test.ts"
+    "test:pages": "node --test scripts/page-rules.test.ts scripts/waline-avatar.test.ts"
   },
   "type": "module",
   "packageManager": "pnpm@12.14.0",
