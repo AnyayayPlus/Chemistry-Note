@@ -19,6 +19,27 @@ img {
   margin: 0 !important;
 }
 
+/* Waline omits the image when a comment has no avatar URL. */
+[data-waline] .wl-user:not(:has(> img.wl-user-avatar))::before {
+  content: "";
+  display: inline-block;
+  width: var(--avatar-size, var(--waline-avatar-size));
+  height: var(--avatar-size, var(--waline-avatar-size));
+  border-radius: var(--waline-avatar-radius);
+  box-shadow: var(--waline-box-shadow);
+  background: url("/images/default-avatar.svg") center / cover no-repeat;
+}
+
+/* A signed-in user may have no avatar URL yet. */
+[data-waline] .wl-avatar:not(:has(img[src]:not([src=""]))) {
+  background: url("/images/default-avatar.svg") center / cover no-repeat;
+}
+
+[data-waline] .wl-avatar img:not([src]),
+[data-waline] .wl-avatar img[src=""] {
+  visibility: hidden;
+}
+
 .medium-zoom-overlay {
   backdrop-filter: blur(5rem);
 }

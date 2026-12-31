@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { annotation as createAnnotation } from "@waline/client/annotation";
 import { Waline } from "@waline/client/component";
-import { useData } from "vitepress";
+import { useData, withBase } from "vitepress";
+import { onBeforeUnmount, onMounted } from "vue";
 
+import { installWalineAvatarFallback } from "./avatarFallback";
 import { useWalineBase } from "./useWalineBase";
 
 const props = withDefaults(
@@ -16,6 +18,15 @@ const props = withDefaults(
 
 const { isDark } = useData();
 const { serverURL, path } = useWalineBase();
+let removeAvatarFallback: (() => void) | undefined;
+onMounted(() => {
+  removeAvatarFallback = installWalineAvatarFallback(
+    document,
+    withBase("/images/default-avatar.svg"),
+  );
+});
+onBeforeUnmount(() => removeAvatarFallback?.());
+
 const annotation = createAnnotation({
   root: ".main > .vp-doc",
   exclude: [".katex", ".mermaid"],
