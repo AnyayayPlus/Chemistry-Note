@@ -17,7 +17,7 @@ on:
       payload:
         description: JSON data (never commands or credentials)
         required: true
-        default: '{}'
+        default: "{}"
         type: string
 
 permissions: {}
