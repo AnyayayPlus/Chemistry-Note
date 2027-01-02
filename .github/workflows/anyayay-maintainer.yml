@@ -1,0 +1,308 @@
+name: Anyayay Maintainer
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Controlled maintenance operation
+        required: true
+        default: verify
+        type: choice
+        options:
+          - verify
+          - open-pr
+          - comment
+          - merge
+          - close-resolved
+      payload:
+        description: JSON data (never commands or credentials)
+        required: true
+        default: '{}'
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: anyayay-maintainer
+  cancel-in-progress: false
+
+jobs:
+  maintain:
+    # Also enforce the repository, workflow, ref, actor and event in the App policy.
+    if: github.repository == 'AnyayayPlus/Chemistry-Note' && github.ref == 'refs/heads/master' && github.event_name == 'workflow_dispatch' && github.actor == 'Seeridia'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    env:
+      APP_CLIENT_ID: Iv23lioSgNEWqhzraw6O
+      OPERATION: ${{ inputs.operation }}
+      PAYLOAD: ${{ inputs.payload }}
+    steps:
+      - name: Execute validated maintenance operation
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, re, sys, urllib.request, urllib.error, urllib.parse
+
+          REPO = 'AnyayayPlus/Chemistry-Note'
+          PREFIX = '/repos/' + REPO
+          BOT = 'anyayay-maintainer[bot]'
+          ROOTS = ('00 说明', '01 原子结构与元素性质', '02 微粒间作用力与物质性质',
+                   '03 分子空间结构与物质性质', '04 有机化学基础', '05 化学物质基本概念',
+                   '06 元素及其化合物', '07 化学实验', '08 化学反应能量与速率', '09 化学平衡')
+
+          class InvalidOperation(ValueError):
+              pass
+
+          def require(ok, message):
+              if not ok:
+                  raise InvalidOperation(message)
+
+          def request(url, token, method='GET', data=None):
+              # Never follow a redirect with an authorization header.
+              class NoRedirect(urllib.request.HTTPRedirectHandler):
+                  def redirect_request(self, *args, **kwargs):
+                      return None
+              opener = urllib.request.build_opener(NoRedirect())
+              obj = urllib.request.Request(url, method=method,
+                  data=json.dumps(data).encode() if data is not None else None,
+                  headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json',
+                           'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'Anyayay Maintainer',
+                           'Content-Type': 'application/json'})
+              with opener.open(obj, timeout=25) as r:
+                  raw = r.read()
+                  return json.loads(raw) if raw else {}
+
+          def api(path, token, method='GET', data=None):
+              require(path.startswith('/'), 'invalid API path')
+              return request('https://api.github.com' + path, token, method, data)
+
+          def repo(path, token, method='GET', data=None):
+              return api(PREFIX + path, token, method, data)
+
+          def sha(value):
+              require(isinstance(value, str) and re.fullmatch(r'[0-9a-f]{40}', value), 'invalid commit/blob SHA')
+              return value
+
+          def num(value):
+              require(type(value) is int and 0 < value < 1000000000, 'invalid item number')
+              return str(value)
+
+          def string(value, max_len):
+              require(isinstance(value, str) and 0 < len(value) <= max_len and '\x00' not in value, 'invalid string')
+              return value
+
+          def keys(obj, expected):
+              require(type(obj) is dict and set(obj) == set(expected), 'unexpected input fields')
+
+          def article(path):
+              path = string(path, 400)
+              parts = path.split('/')
+              require(len(parts) >= 2 and parts[0] in ROOTS and all(p and p not in ('.', '..') and not p.startswith('.') for p in parts)
+                      and '\\' not in path and path.endswith('.md') and not any(ord(c) < 32 for c in path), 'only existing article Markdown is permitted')
+              return path
+
+          def current_master(token):
+              return repo('/git/ref/heads/master', token)['object']['sha']
+
+          def item(number, token, pull=False):
+              return repo(('/pulls/' if pull else '/issues/') + num(number), token)
+
+          def approved_pr(p, token, expected_head, expected_base):
+              require(p['state'] == 'open' and not p['draft'] and p['base']['ref'] == 'master'
+                      and p['head']['sha'] == sha(expected_head) and p['base']['sha'] == sha(expected_base)
+                      and current_master(token) == expected_base, 'PR head/base changed or PR not mergeable')
+              n = str(p['number'])
+              files = repo('/pulls/' + n + '/files?per_page=100', token)
+              require(p['changed_files'] == len(files) and 0 < len(files) <= 20, 'PR file list incomplete or too large')
+              for f in files:
+                  article(f['filename'])
+                  require(f['status'] == 'modified', 'only article modifications may be automatically merged')
+              checks = repo('/commits/' + expected_head + '/check-runs?per_page=100', token)
+              require(checks['total_count'] == len(checks['check_runs']), 'incomplete check results')
+              runs = {x['name']:x for x in checks['check_runs']}
+              require(len(runs)==len(checks['check_runs']), 'duplicate CI check names')
+              for name, app in [('check','github-actions'),('Workers Builds: chemistry-note','cloudflare-workers-and-pages')]:
+                  require(name in runs and runs[name]['app']['slug'] == app and runs[name]['conclusion'] == 'success',
+                          'required CI/preview not successful')
+              require(all(x['status'] == 'completed' and x['conclusion'] in ('success','neutral','skipped') for x in runs.values()), 'other check not successful')
+              statuses = repo('/commits/' + expected_head + '/status?per_page=100', token)
+              require(statuses['total_count'] == len(statuses['statuses']) and all(x['state']=='success' for x in statuses['statuses']), 'pending or failed commit status')
+              require(p['mergeable'] is True and p['mergeable_state'] in ('clean','has_hooks'), 'GitHub reports a blocked PR')
+              # Human/AI textbook and review evidence is checked by the requesting maintainer before dispatch.
+
+          def patch_content(original, change):
+              keys(change, ('path','old','new'))
+              article(change['path'])
+              old = string(change['old'], 12000)
+              new = change['new']
+              require(isinstance(new, str) and len(new) <= 12000 and '\x00' not in new and old != new, 'invalid replacement')
+              require(original.count(old) == 1, 'replacement must match exact text once')
+              require(not re.search(r'<\s*/?\s*(script|iframe|object|embed)\b|javascript\s*:', new, re.I), 'active markup not allowed in replacement')
+              return original.replace(old, new, 1)
+
+          def open_pr(p, token):
+              keys(p, ('branch','base_sha','title','body','message','changes','source_pr','source_head'))
+              base = sha(p['base_sha'])
+              require(current_master(token) == base, 'master changed')
+              branch = string(p['branch'], 100)
+              require(re.fullmatch(r'bot/[a-z0-9][a-z0-9-]{0,79}', branch), 'invalid bot branch')
+              title, body, message = string(p['title'], 160), string(p['body'], 16000), string(p['message'], 240)
+              # Optional contributor PR head keeps the original contributor's history intact.
+              parent = base
+              if p['source_pr'] is not None:
+                  source = item(p['source_pr'], token, True)
+                  require(source['state']=='open' and source['base']['ref']=='master' and source['head']['sha']==sha(p['source_head']), 'source PR changed')
+                  source_files = repo('/pulls/' + num(p['source_pr']) + '/files?per_page=100', token)
+                  require(source['changed_files']==len(source_files) and 0 < len(source_files) <= 20, 'source PR file list incomplete or too large')
+                  for f in source_files:
+                      article(f['filename'])
+                      require(f['status']=='modified', 'source PR may only modify articles')
+                  parent = p['source_head']
+              else:
+                  require(p['source_head'] is None, 'source head without PR')
+              changes = p['changes']
+              require(type(changes) is list and 1 <= len(changes) <= 20, 'invalid change count')
+              old_commit = repo('/git/commits/' + parent, token)
+              old_tree = old_commit['tree']['sha']
+              listing = repo('/git/trees/' + old_tree + '?recursive=1', token)
+              require(not listing.get('truncated'), 'source tree is incomplete')
+              allowed_files = {f['path'] for f in listing['tree'] if f['type']=='blob' and f['mode']=='100644'}
+              entries = []
+              prepared = []
+              seen = set()
+              for change in changes:
+                  require(type(change) is dict,'invalid change')
+                  path = article(change.get('path'))
+                  require(path in allowed_files and path not in seen, 'not a regular article or duplicate file')
+                  seen.add(path)
+                  # Read only an existing normal file from the reviewed commit. No worktree or script execution.
+                  f = repo('/contents/' + urllib.parse.quote(path,safe='/') + '?ref=' + parent, token)
+                  require(f['type']=='file' and f.get('encoding')=='base64' and f.get('size',0) <= 300000, 'unsupported article file')
+                  original = base64.b64decode(f['content']).decode('utf-8')
+                  new = patch_content(original, change)
+                  prepared.append((path,new))
+              require(current_master(token)==base, 'master changed during validation')
+              for path,new in prepared:
+                  blob = repo('/git/blobs', token, 'POST', {'content':new,'encoding':'utf-8'})
+                  entries.append({'path':path,'mode':'100644','type':'blob','sha':blob['sha']})
+              tree = repo('/git/trees', token, 'POST', {'base_tree':old_tree,'tree':entries})['sha']
+              require(tree != old_tree and current_master(token) == base, 'no change or master moved')
+              # Use a branch unique to the feedback. Do not overwrite any existing ref.
+              try:
+                  previous = repo('/git/ref/heads/' + branch, token)['object']['sha']
+              except urllib.error.HTTPError as e:
+                  if e.code != 404: raise
+                  previous = None
+              if previous:
+                  previous_commit = repo('/git/commits/' + previous, token)
+                  require(previous_commit['tree']['sha']==tree and [q['sha'] for q in previous_commit['parents']]==[parent] and previous_commit['message']==message, 'existing branch differs; refusing overwrite')
+                  head = previous
+              else:
+                  # GitHub attributes the commit to the authenticated app by default.
+                  head = repo('/git/commits', token, 'POST', {'message':message,'tree':tree,'parents':[parent]})['sha']
+                  repo('/git/refs', token, 'POST', {'ref':'refs/heads/'+branch,'sha':head})
+              existing = repo('/pulls?state=all&head=' + urllib.parse.quote('AnyayayPlus:'+branch,safe='') + '&base=master', token)
+              if existing:
+                  require(len(existing)==1 and existing[0]['head']['sha']==head and existing[0]['user']['login']==BOT, 'existing pull request differs')
+                  pr = existing[0]
+              else:
+                  require(current_master(token)==base, 'master moved before PR create')
+                  pr = repo('/pulls', token, 'POST', {'title':title,'body':body,'head':branch,'base':'master'})
+              require(pr['user']['login']==BOT and pr['head']['sha']==head, 'unexpected PR attribution')
+              print('PR #' + str(pr['number']) + ' | ' + pr['html_url'] + ' | ' + pr['user']['login'] + ' | head ' + head)
+
+          def execute(operation, p, token):
+              if operation == 'verify':
+                  keys(p, ())
+                  print('Verified App installation and sole repository: ' + REPO)
+              elif operation == 'open-pr':
+                  open_pr(p, token)
+              elif operation == 'comment':
+                  keys(p, ('number','body'))
+                  n = num(p['number']); body = string(p['body'], 10000)
+                  item(p['number'], token)
+                  # Avoid duplicate replies when a dispatch was retried.
+                  comments = repo('/issues/' + n + '/comments?per_page=100', token)
+                  require(len(comments)<100, 'comment list incomplete; manual review required')
+                  if any(c['user']['login']==BOT and c['body']==body for c in comments):
+                      print('Identical Bot reply already exists')
+                  else:
+                      c = repo('/issues/' + n + '/comments', token, 'POST', {'body':body})
+                      require(c['user']['login']==BOT, 'unexpected comment attribution')
+                      print('Comment ' + c['html_url'])
+              elif operation == 'merge':
+                  keys(p, ('number','head_sha','base_sha'))
+                  pr = item(p['number'], token, True)
+                  if pr['merged']:
+                      require(pr['head']['sha']==sha(p['head_sha']), 'already merged with different head')
+                      print('PR already merged: ' + pr['merge_commit_sha'])
+                  else:
+                      approved_pr(pr, token, p['head_sha'], p['base_sha'])
+                      result = repo('/pulls/' + num(p['number']) + '/merge', token, 'PUT',
+                                    {'sha':p['head_sha'],'merge_method':'merge'})
+                      require(result['merged'] is True, 'merge rejected')
+                      print('Merged SHA ' + result['sha'])
+              elif operation == 'close-resolved':
+                  keys(p, ('number','merged_pr'))
+                  issue = item(p['number'], token)
+                  pr = item(p['merged_pr'], token, True)
+                  require('pull_request' not in issue and pr['merged'] and pr['base']['ref']=='master', 'issue or merged PR not valid')
+                  references = re.findall(r'(?im)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b', pr.get('body') or '')
+                  require(str(p['number']) in references, 'merged PR does not explicitly resolve this issue')
+                  if issue['state'] != 'closed':
+                      result = repo('/issues/' + num(p['number']), token, 'PATCH', {'state':'closed','state_reason':'completed'})
+                      require(result['state']=='closed', 'close rejected')
+                  print('Issue resolved: ' + str(p['number']))
+              else:
+                  raise InvalidOperation('unknown operation')
+
+          def main():
+              require(os.environ.get('GITHUB_REPOSITORY')==REPO and os.environ.get('GITHUB_REF')=='refs/heads/master'
+                      and os.environ.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and os.environ.get('GITHUB_ACTOR_ID')=='37764175',
+                      'unexpected workflow context')
+              operation = os.environ['OPERATION']
+              raw = os.environ['PAYLOAD']
+              require(len(raw.encode()) <= 50000, 'payload too large')
+              p = json.loads(raw)
+              perms = {
+                  'verify': {'metadata':'read'},
+                  'open-pr': {'metadata':'read','contents':'write','pull_requests':'write'},
+                  'comment': {'metadata':'read','issues':'write','pull_requests':'write'},
+                  'merge': {'metadata':'read','contents':'write','pull_requests':'write','checks':'read','statuses':'read'},
+                  'close-resolved': {'metadata':'read','issues':'write','pull_requests':'read'},
+              }
+              require(operation in perms, 'unsupported operation')
+              # The GitHub-issued OIDC assertion is trusted only by the exact App policy.
+              oidc_url = os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']
+              oidc_url += ('&' if '?' in oidc_url else '?') + urllib.parse.urlencode({'audience':'https://github.com/login/oauth'})
+              oidc = request(oidc_url, os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN'])['value']
+              client = urllib.parse.urlencode({'client_id':os.environ['APP_CLIENT_ID']})
+              installation = api('/repos/' + REPO + '/installation?' + client, oidc)
+              require(installation['id']==200490493 and installation['app_id']==6506519 and installation['repository_selection']=='selected', 'unexpected installation')
+              minted = api('/app/installations/200490493/access_tokens?' + client, oidc, 'POST',
+                           {'repository_ids':[586701615],'permissions':perms[operation]})
+              token = minted['token']
+              try:
+                  repos = api('/installation/repositories', token)
+                  require(repos['total_count']==1 and repos['repositories'][0]['full_name']==REPO, 'unexpected token scope')
+                  require(all(minted['permissions'].get(k)==v for k,v in perms[operation].items()), 'unexpected token permissions')
+                  execute(operation, p, token)
+              finally:
+                  api('/installation/token', token, 'DELETE')
+
+          if __name__ == '__main__':
+              try:
+                  main()
+              except urllib.error.HTTPError as e:
+                  print('GitHub API returned HTTP ' + str(e.code), file=sys.stderr)
+                  sys.exit(1)
+              except InvalidOperation as e:
+                  print(str(e), file=sys.stderr)
+                  sys.exit(1)
+              except Exception:
+                  # Never log input, secrets, arbitrary response bodies or stack traces.
+                  print('Invalid input or response, or transport error', file=sys.stderr)
+                  sys.exit(1)
+          PY
